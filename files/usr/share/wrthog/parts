@@ -12,4 +12,5 @@ ui      any      0   700     21  -
 traffic any      0     0     22  nlbwmon
 access  router   0     0     22  nftables
 firewall router  0     0     22  nftables
+channels any     0     0     22  -
 content router  96  8000     24  netifyd,ucode-mod-socket

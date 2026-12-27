@@ -8,12 +8,14 @@
 //   relay      forwards requests to those devices, so one address is enough
 //   services   state of adblock, banIP, WireGuard and others, faults in the log
 //
-// and four parts in /usr/share/wrthog that are only loaded where they are of use:
+// and five parts in /usr/share/wrthog that are only loaded where they are of use:
 //
 //   traffic    amounts per device, where nlbwmon is installed
 //   access     no internet for a device, for a while or at night, on a router
 //   firewall   rules, port forwards and routes, with a way back, single devices over
 //              another line or a VPN, and what was refused, on a router
+//   channels   the best channels for all own access points together, where there
+//              is Wi-Fi
 //   content    which services the internet is used for, on a router, only if switched on
 //
 // Everything is optional: a source that does not exist on this device is
@@ -26,7 +28,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.7.5';
+const VERSION = '0.7.6';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -113,7 +115,9 @@ function loadConfig() {
 		content: main.content == '1',
 		role: main.role in ROLES ? main.role : 'auto',
 		off: type(main.off) == 'array' ? main.off : main.off ? [ main.off ] : [],
-		watch: main.watch != '0'
+		watch: main.watch != '0',
+		channels: main.channels in { off: 1, night: 1 } ? main.channels : 'suggest',
+		night: match(main.night || '', /^([01]?[0-9]|2[0-3]):[0-5][0-9]$/) ? main.night : '02:30'
 	};
 }
 
@@ -305,6 +309,9 @@ function partState(id) {
 
 	// the content analysis was always a decision of a person, that one counts
 	if (r.role == 'router' && !isRouter() && !(id == 'content' && conf.content))
+		return { state: 'role' };
+
+	if (id == 'channels' && !length(objects('hostapd.')))
 		return { state: 'role' };
 
 	if (RELEASE && +RELEASE < r.release)
@@ -1700,6 +1707,48 @@ const service = {
 		}
 	},
 
+	channels: {
+		args: { ...S },
+		call: (req) => req.reply(tell('channels', 'table') || { mode: 'none', radios: {}, log: [] })
+	},
+
+	// the choice of a person: off, suggest or night, or a look around right now
+	doctor: {
+		args: { mode: '', night: '', look: false, ...S },
+		call: (req) => {
+			let d = part('channels'), mode = req.args.mode, night = req.args.night, c = cursor();
+
+			if (!d)
+				return req.reply({ error: 'no wifi' });
+
+			if ((mode != null && !(mode in { off: 1, suggest: 1, night: 1 })) || (night != null && !match(night, /^([01][0-9]|2[0-3]):[0-5][0-9]$/)))
+				return req.reply({ error: 'invalid' });
+
+			if (mode != null || night != null) {
+				c.load('wrthog');
+
+				if (!c.get('wrthog', 'main'))
+					c.set('wrthog', 'main', 'wrthog');
+
+				if (mode != null)
+					c.set('wrthog', 'main', 'channels', mode);
+
+				if (night != null)
+					c.set('wrthog', 'main', 'night', night);
+
+				commit(c, 'wrthog');
+				loadConfig();
+				d.think();
+			}
+
+			// takes a few seconds, the answer does not wait for it
+			if (req.args.look)
+				d.look(() => 0);
+
+			return req.reply({ ok: true, ...d.table() });
+		}
+	},
+
 	firewall: {
 		args: { ...S },
 		call: (req) => {
@@ -1861,6 +1910,24 @@ if (!bus.publish('wrthog', service)) {
 // for the parts, now that these exist
 world.list = list;
 world.toInt = toInt;
+world.now = () => time();
+world.pause = 8000;
+world.id = () => NODE.id || 'none';
+world.peers = () => map(filter(keys(known), a => known[a].ok && known[a].id && known[a].id != NODE.id), addr => ({ addr, id: known[addr].id }));
+world.get = (addr, path, cb) => run([ ...fetch(known[addr] || {}), '-T', '4', '-O', '-', url(addr, known[addr] || {}, path) ], (code, s) => cb(code == 0 ? s : ''));
+
+// how busy a radio was in the last minutes, in percent
+world.busy = (dev, minutes) => {
+	let s = hist.r[dev] || '', sum = 0, n = 0;
+
+	for (let i = max(0, length(s) - minutes); i < length(s); i++)
+		if (ord(s, i) != 32) {
+			sum += (ord(s, i) - 35) / 0.9;
+			n++;
+		}
+
+	return n >= 30 ? int(sum / n + 0.5) : null;
+};
 
 // a change that nobody confirmed, and then the power was gone
 // Then the way back comes first, even if the line is down and this does not look
@@ -1898,6 +1965,7 @@ finder = uloop.timer(1500, () => {
 	tell('content', 'watch');
 	tell('access', 'apply');
 	tell('firewall', 'tick');
+	tell('channels', 'tick');
 	resumeDue();
 	finder.set(60000);
 });
@@ -1918,6 +1986,9 @@ if (uloop.signal)
 
 			if (loaded.firewall)
 				loaded.firewall.save();
+
+			if (loaded.channels)
+				loaded.channels.save();
 
 			system(`kill -9 ${fs.readlink('/proc/self')}`);
 			uloop.end();

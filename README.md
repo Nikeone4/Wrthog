@@ -75,6 +75,9 @@ follows your device. If it asks for less transparency, the bars are opaque.
   a device busy, finds a rhythm in it and says what helps. A network check for
   line, DNS and ad blocker, and a report without names or addresses to pass on
 * **Updates:** one button for all devices, or for a single one, with a way back
+* **Channel Doctor:** finds the best channels for all access points together. At
+  night they listen around one after the other, then it suggests what is better
+  or, if you want, changes it by itself and goes back if that made it worse
 * **Profiles:** every device gets what suits its job and its memory, and says
   why something is not possible there
 
@@ -127,6 +130,7 @@ needs:
 | services per client | any | | | 22.03, `nlbwmon` |
 | internet breaks | router | | | 22.03, `nftables` |
 | firewall and routing | router | | | 22.03, `nftables`; changes need 23.05 |
+| Channel Doctor | any, with Wi-Fi | | | 22.03 |
 | content analysis | router | 96 MB | 8 MB, unless netifyd is there | 24.10, `netifyd` |
 
 "Profiles and features" in the interface shows for every device what is on,
@@ -199,6 +203,21 @@ needs a look around: the radio listens to other channels for a moment, only
 when you tap on it, and only for logins that may change radio settings. Then
 every candidate gets a number for how much others cover it, weighted by how
 loud they are here. Your own access points count as well.
+
+### Channel Doctor
+
+Every access point publishes what its radio hears at
+`/wrthog/channels.json`, in RAM and readable for everybody at home: channels,
+BSSIDs and how loud they are, no names. All of them work out the same plan from
+that, and each one changes only itself, so none needs the password of another.
+The night starts at 02:30, or when you say so.
+
+It changes a channel only if the same plan clearly wins two nights in a row, at
+most once a day per radio, and announces the change so that clients come along.
+If the airtime is clearly busier a day later, the old channel comes back and
+stays for a week. It never takes channels with a radar check, 40 MHz at 2.4 GHz
+or Wi-Fi 7, and leaves radios alone that carry a wireless link. A repeater that
+neither runs Wrthog nor uses WDS cannot be recognised.
 
 ### Firewall and routing
 
@@ -291,8 +310,8 @@ The way netifyd counts was learned from the notes of
 4. Protection against attacks: blocklists through banIP, port scans, devices of
    your own that behave strangely. It does not look into packets, so it is not
    a full IPS
-5. Later: remote access with WireGuard, OpenWrt updates, speed limits,
-   choosing channels at night, a speed test with history, switch ports
+5. Later: remote access with WireGuard, OpenWrt updates, speed limits, a
+   speed test with history, switch ports
 
 Every change will have to take itself back if the device cannot be reached
 afterwards, as radio settings, firewall and routes do today.

@@ -261,7 +261,7 @@ if [ -z "$HASH" ] || yes "Neues Passwort vergeben? [j/N] " "Choose a new passwor
 fi
 
 if [ $RIGHTS = y ]; then
-	yes "Darf Wrthog weiterhin etwas ändern? Neu: auch eigene Funktionen ein- und ausschalten, etwa die Inhaltsanalyse. [J/n] " "Keep allowing Wrthog to make changes? New: also switch its own parts on and off, such as the content analysis. [Y/n] " y || RIGHTS=n
+	yes "Darf Wrthog weiterhin etwas ändern? Neu: auch eigene Funktionen ein- und ausschalten, etwa die Inhaltsanalyse, und nachts bessere WLAN-Kanäle wählen. [J/n] " "Keep allowing Wrthog to make changes? New: also switch its own parts on and off, such as the content analysis, and choose better Wi-Fi channels at night. [Y/n] " y || RIGHTS=n
 else
 	yes "Darf Wrthog auch Funkeinstellungen ändern, Dienste pausieren, Geräten das Internet sperren und eigene Funktionen schalten? [j/N] " "Allow Wrthog to change radio settings, pause services, block the internet for devices and switch its own parts as well? [y/N] " n && RIGHTS=y
 fi

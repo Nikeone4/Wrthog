@@ -92,7 +92,7 @@ function assoc(dev) {
 function pub(name, methods) {
 	for (let k, m in methods) {
 		let f = m;
-		methods[k] = { args: { ubus_rpc_session: '', device: '', name: '', array: true, service: '', type: '', data: {}, username: '', family: 0 }, call: (req) => { let v = f(req.args); return req.reply(v); } };
+		methods[k] = { args: { ubus_rpc_session: '', device: '', name: '', array: true, service: '', type: '', data: {}, username: '', family: 0, freq: 0, bcn_count: 0, bandwidth: 0, sec_channel_offset: 0, center_freq1: 0 }, call: (req) => { let v = f(req.args); return req.reply(v); } };
 	}
 	if (!c.publish(name, methods)) print('failed ', name, ' ', c.error(), '\n');
 }
@@ -137,7 +137,8 @@ if (length(N.r)) {
 		pub('hostapd.' + dev, {
 			get_status: () => ({ driver: 'nl80211', status: time() < away ? 'COUNTRY_UPDATE' : 'ENABLED', bssid: bssid(me, dev), ssid: 'Zuhause', freq: N.r[dev][0], channel: N.r[dev][1], op_class: 81, phy: substr(dev, 0, 4), airtime: { time: 100, time_busy: 30, utilization: 60 }, dfs: { cac_seconds: 60, cac_active: false, cac_seconds_left: 0 } }),
 			get_clients: () => { let o = {}; for (let x in assoc(dev).results) o[lc(x.mac)] = { auth: true, assoc: true, authorized: true, ht: true, vht: x.rx.vht, he: x.rx.he, bytes: { rx: x.rx.bytes, tx: x.tx.bytes }, packets: { rx: 1, tx: 1 }, rate: { rx: x.rx.rate, tx: x.tx.rate }, signal: x.signal }; return { freq: N.r[dev][0], clients: o }; },
-			del_client: () => ({})
+			del_client: () => ({}),
+			switch_chan: (a) => { let f = +a.freq; if (!f || fs.access('/tmp/nw/stur')) return {}; N.r[dev] = [ f, f < 3000 ? int((f - 2407) / 5) : int((f - 5000) / 5), N.r[dev][2], N.r[dev][3] ]; system(`echo '${dev} ${sprintf('%J', a)}' >> /tmp/nw/${me}/csa.log`); return {}; }
 		});
 	}
 	if (me != 'garten')

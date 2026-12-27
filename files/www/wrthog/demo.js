@@ -229,6 +229,8 @@ const FW = (() => {
 const back = () => { Object.assign(FW, FW.back, { back: null, pending: null, rev: FW.rev + 1 }); };
 const settle = () => { if (FW.pending && FW.pending.until < Date.now() / 1000) back(); };
 
+const DOC = { night: '02:30', nodes: {} };
+
 const without = [];
 let wiped = 0;
 
@@ -252,7 +254,7 @@ function offers(d) {
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, firewall: S, routing: S, refused: S, path: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S, change: S, confirm: S, takeback: S, way: S, part: { ubus_rpc_session: 'string', id: 'string', on: 'boolean' } } : {}) };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, firewall: S, routing: S, refused: S, path: S, channels: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S, change: S, confirm: S, takeback: S, way: S, doctor: S, part: { ubus_rpc_session: 'string', id: 'string', on: 'boolean' } } : {}) };
 	return o;
 }
 
@@ -437,6 +439,30 @@ const A = {
 	'wrthog.confirm': () => { settle(); if (!FW.pending) return { error: 'late' }; FW.pending = FW.back = null; return { ok: true }; },
 	'wrthog.takeback': () => { if (!FW.pending) return { error: 'late' }; back(); return { ok: true }; },
 	'wrthog.way': (d, a) => { a.mac.split(',').forEach((m) => { if (a.line) FW.way[WH.idOf(m)] = { line: a.line, strict: !!a.strict }; else delete FW.way[WH.idOf(m)]; }); return { ok: true, way: A['wrthog.routing'](d).way }; },
+	'wrthog.channels': (d) => {
+		if (d.col === undefined) return { mode: 'none', radios: {}, log: [] };
+
+		const t = Math.floor(Date.now() / 1000), radios = {}, votes = {}, log = [], q = DOC.nodes[d.key] = DOC.nodes[d.key] || { mode: 'suggest', at: t - 50400, until: 0 };
+
+		['phy0-ap0', 'phy1-ap0'].forEach((k) => {
+			const [band, ch, w] = d.radios[k], link = band === 5 && (d.uplink || aps.some((x) => x.uplink === d.key)), skip = q.mode === 'off' ? 'off' : link ? 'link' : band === 2 && w > 20 ? 'wide' : null, to = !skip && d.key === 'garten' && band === 2 ? 1 : ch;
+
+			radios[k] = { ch, band, w, skip, to, now: 2.9, best: 1.7, radios: aps.length, blind: 0, looked: q.at, others: band === 2 ? 3 : 1 };
+			if (to !== ch) votes[k] = { ch: to, n: 1 };
+		});
+		if (K === 'voll' && d.key === 'oben') log.push({ at: t - 3 * 86400, dev: 'phy0-ap0', band: 2, a: 11, b: 1, why: 'plan', ok: true, before: 61, after: 38 });
+		if (K === 'voll' && d.key === 'garten') log.push({ at: t - 9 * 86400, dev: 'phy0-ap0', band: 2, a: 6, b: 11, why: 'plan', ok: true, before: 44, after: 63 }, { at: t - 8 * 86400, dev: 'phy0-ap0', band: 2, a: 11, b: 6, why: 'back', ok: true, before: 44, after: 63 });
+		return { mode: q.mode, night: DOC.night, looking: q.until > Date.now(), radios, votes, lock: {}, log, open: {}, nights: 2, peers: aps.length - 1, now: t };
+	},
+	'wrthog.doctor': (d, a) => {
+		const was = A['wrthog.channels'](d), q = DOC.nodes[d.key];
+
+		if (was.mode === 'none') return { error: 'no wifi' };
+		if (a.mode) q.mode = a.mode;
+		if (a.night) DOC.night = a.night;
+		if (a.look) { q.until = Date.now() + 2500; q.at = Math.floor(Date.now() / 1000); }
+		return Object.assign({ ok: true }, A['wrthog.channels'](d));
+	},
 	'wrthog.release': (d) => {
 		const done = d.upAt && Date.now() - d.upAt > 8000;
 

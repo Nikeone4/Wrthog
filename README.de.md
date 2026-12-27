@@ -51,6 +51,11 @@ möglich ist und was warum nicht geht. Vorhandene Teile schaltest du dort ein
 und aus. Ist der Flash knapp, kommt ein Gerät ohne eigene Oberfläche aus, und
 du bedienst es über ein anderes.
 
+Der Channel Doctor sucht die besten Kanäle für alle Access Points zusammen. Sie
+hören sich nachts nacheinander um. Dann schlägt Wrthog bessere Kanäle vor oder
+stellt sie auf Wunsch selbst um. Wird es dadurch voller, kommt der alte Kanal
+zurück. Kanäle mit Radarprüfung nimmt er nie von selbst.
+
 Firewall und Routing bedienst du in einfachen Sätzen: „Der Fernseher darf die
 Kameras nicht erreichen.“ Eine Tafel zeigt, welches Netz wohin darf, ein Tipp
 ändert es. Dazu kommen Freigaben von außen, eigene Routen und ein eigener Weg
