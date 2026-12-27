@@ -10,7 +10,7 @@
 #   sh wrthog.sh /tmp/wrthog [de|en]                 from a folder
 #   sh /www/wrthog/install.sh remove             take everything away again
 
-VERSION=0.5.0
+VERSION=0.6.0
 WWW=/www/wrthog
 ACL=/usr/share/rpcd/acl.d
 KEEP=/lib/upgrade/keep.d/wrthog
@@ -141,9 +141,9 @@ if [ -z "$HASH" ] || yes "Neues Passwort vergeben? [j/N] " "Choose a new passwor
 fi
 
 if [ $RIGHTS = y ]; then
-	yes "Dürfen in Wrthog weiterhin Funkeinstellungen geändert werden? [J/n] " "Keep allowing Wrthog to change radio settings? [Y/n] " y || RIGHTS=n
+	yes "Darf Wrthog weiterhin etwas ändern? Neu: auch Dienste pausieren und Geräten das Internet sperren. [J/n] " "Keep allowing Wrthog to make changes? New: also pause services and block the internet for devices. [Y/n] " y || RIGHTS=n
 else
-	yes "Sollen in Wrthog auch Funkeinstellungen geändert werden dürfen? [j/N] " "Allow Wrthog to change radio settings as well? [y/N] " n && RIGHTS=y
+	yes "Darf Wrthog auch Funkeinstellungen ändern, Dienste pausieren und Geräten das Internet sperren? [j/N] " "Allow Wrthog to change radio settings, pause services and block the internet for devices as well? [y/N] " n && RIGHTS=y
 fi
 
 # Devices tell over mDNS what they are. umdns listens, 30 kB are well spent.
