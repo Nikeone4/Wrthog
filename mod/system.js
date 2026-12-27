@@ -75,7 +75,9 @@ WH.node = (id) => net.nodes.get(id) || null;
 WH.nodeName = (id) => { const n = WH.node(id); return n ? n.label : id === undefined || id === null ? '–' : String(id).replace(/^ip-/, ''); };
 WH.isRouter = (n) => !!(WH.wan && WH.wan.node === n.id);
 WH.isAp = (n) => Object.keys(n.radios).length > 0;
-WH.nodeIcon = (n) => WH.isRouter(n) || (n.foreign && n.via.includes('gateway')) ? 'router' : n.uplink ? 'cell_tower' : WH.isAp(n) || (n.state === 'seen' && !n.foreign) ? 'wifi_tethering' : n.foreign ? 'hub' : 'lan';
+// everybody's way to the internet, also when Wrthog does not run there yet
+WH.isGate = (n) => !n.online && n.via.includes('gateway');
+WH.nodeIcon = (n) => WH.isRouter(n) || WH.isGate(n) ? 'router' : n.uplink ? 'cell_tower' : WH.isAp(n) || (n.state === 'seen' && !n.foreign) ? 'wifi_tethering' : n.foreign ? 'hub' : 'lan';
 
 const VIA = { usteer: 'usteer', dawn: 'DAWN', gateway: () => _('Standard-Gateway'), mdns: 'mDNS', lldp: 'LLDP', config: () => _('Einstellung'), scan: () => _('Netzsuche'), peer: () => _('anderes Gerät') };
 
@@ -101,7 +103,7 @@ WH.nodeRow = (n, i) => {
 	const v = WH.nodeQuality ? WH.nodeQuality(n.id, i) : null, on = n.online || n.state === 'seen';
 
 	return WH.row({
-		icon: n.state === 'down' ? 'cloud_off' : WH.nodeIcon(n), color: on && (WH.isAp(n) || n.state === 'seen') ? WH.color(n.id) : null, tone: n.state === 'down' ? 'bad' : n.state === 'login' ? 'warn' : 'primary',
+		icon: n.state === 'down' ? 'cloud_off' : WH.nodeIcon(n), color: on && (WH.isAp(n) || (n.state === 'seen' && !WH.isGate(n))) ? WH.color(n.id) : null, tone: n.state === 'down' ? 'bad' : n.state === 'login' ? 'warn' : 'primary',
 		title: n.label, sub: stateText(n, i), end: v == null ? null : h`${WH.badge(v)}`, more: true, act: 'open|node|' + n.id
 	});
 };

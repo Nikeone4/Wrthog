@@ -3,7 +3,7 @@
 		"description": "Wrthog: watch the network",
 		"read": {
 			"ubus": {
-				"wrthog": [ "info", "nodes", "history", "links", "traffic", "relay" ],
+				"wrthog": [ "info", "nodes", "history", "links", "networks", "traffic", "relay" ],
 				"system": [ "board", "info" ],
 				"network.interface": [ "dump" ],
 				"network.device": [ "status" ],
@@ -12,6 +12,7 @@
 				"usteer": [ "local_info", "remote_info", "remote_hosts", "get_clients", "connected_clients" ],
 				"dawn": [ "get_network", "get_hearing_map" ],
 				"mwan3": [ "status" ],
+				"umdns": [ "browse", "update" ],
 				"luci-rpc": [ "getHostHints", "getDHCPLeases" ],
 				"session": [ "access", "destroy" ]
 			}

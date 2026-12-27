@@ -145,7 +145,9 @@ WH.behind = (n, port) => {
 
 // ------------------------------------------------------------------ picture
 
-const linkText = (l) => !l ? '' : l.kind === 'wifi' ? _('Funk') + (l.signal ? ', ' + WH.dbm(l.signal) : '') : l.speed ? WH.speed(l.speed) : l.sure ? _('Kabel') : '';
+// how many VLANs go through this cable, if the device above or below tells
+const lanes = (n, l) => { const on = (o, p) => (p && o.nw && o.nw.vlans ? o.nw.vlans.filter((v) => v.ports[p]).length : 0), c = Math.max(on(n, l.own), on(l.parent, l.port)); return c > 1 ? _('{n} VLANs', { n: c }).replace(' ', '\u00a0') : ''; };
+const linkText = (l, n) => !l ? '' : l.kind === 'wifi' ? _('Funk') + (l.signal ? ', ' + WH.dbm(l.signal) : '') : [l.speed ? WH.speed(l.speed) : l.sure ? _('Kabel') : '', lanes(n, l)].filter(Boolean).join(', ');
 const linkTone = (l) => !l ? 'good' : l.kind === 'wifi' ? (l.signal == null || l.signal > -68 ? 'good' : l.signal > -76 ? 'warn' : 'bad') : l.speed && l.speed < 1000 ? 'warn' : 'good';
 
 let names = WH.keep('names') === true;
@@ -153,16 +155,16 @@ let names = WH.keep('names') === true;
 WH.does.names = () => { names = !names; WH.keep('names', names); WH.render(); };
 
 const leaf = (c, i) => {
-	const q = WH.quality(c, i), name = WH.clientName(c), wire = WH.wired(c, i);
+	const q = WH.quality(c, i), name = WH.clientName(c), wire = WH.wired(c, i), dim = WH.view.net && WH.netOf && WH.netOf(c, i) !== WH.netById(WH.view.net);
 
-	return h`<button class="leaf tap ${names ? 'named' : ''} ${wire ? 'wire' : q ? WH.tone(q.v) : ''}" data-do="open|client|${c.id}" title="${name}" aria-label="${name}">${WH.icon(WH.clientIcon(c))}${names ? h`<span>${name}</span>` : ''}</button>`;
+	return h`<button class="leaf tap ${names ? 'named' : ''} ${dim ? 'dim' : ''} ${wire ? 'wire' : q ? WH.tone(q.v) : ''}" data-do="open|client|${c.id}" title="${name}" aria-label="${name}">${WH.icon(WH.clientIcon(c))}${names ? h`<span>${name}</span>` : ''}</button>`;
 };
 
 function branch(n, i, on, deep) {
 	const l = tree.links.get(n), down = n.state === 'down', here = on.filter((c) => WH.whereNode(c, i) === n.id).sort((a, b) => (WH.wired(a, i) ? 1 : 0) - (WH.wired(b, i) ? 1 : 0) || WH.clientName(a).localeCompare(WH.clientName(b)));
 	const kids = deep > 8 ? [] : WH.sortedNodes().filter((o) => tree.links.has(o) && tree.links.get(o).parent === n), q = n.online && WH.nodeQuality ? WH.nodeQuality(n.id, i) : null;
 
-	return h`<div class="branch ${l && l.kind === 'wifi' ? 'air' : ''} ${down ? 'bad' : linkTone(l)}"><button class="knot tap" data-do="open|node|${n.id}"><span class="lead ${down ? 'bad' : 'primary'}"${!down && (WH.isAp(n) || (n.state === 'seen' && !n.foreign)) ? raw(` style="background:${WH.color(n.id)};color:#fff"`) : ''}>${WH.icon(down ? 'cloud_off' : WH.nodeIcon(n))}</span><span class="mid"><span class="t">${n.label}</span><span class="s">${[down ? _('antwortet nicht') : here.length === 1 ? _('1 Gerät') : here.length ? _('{n} Geräte', { n: here.length }) : '', down ? '' : linkText(l)].filter(Boolean).join(', ') || (n.foreign ? _('fremdes Gerät') : WH.isRouter(n) ? n.board.model || _('Router') : '')}</span></span>${q == null ? '' : WH.badge(q)}</button>
+	return h`<div class="branch ${l && l.kind === 'wifi' ? 'air' : ''} ${down ? 'bad' : linkTone(l)}"><button class="knot tap" data-do="open|node|${n.id}"><span class="lead ${down ? 'bad' : 'primary'}"${!down && (WH.isAp(n) || (n.state === 'seen' && !n.foreign && !WH.isGate(n))) ? raw(` style="background:${WH.color(n.id)};color:#fff"`) : ''}>${WH.icon(down ? 'cloud_off' : WH.nodeIcon(n))}</span><span class="mid"><span class="t">${n.label}</span><span class="s">${[down ? _('antwortet nicht') : here.length === 1 ? _('1 Gerät') : here.length ? _('{n} Geräte', { n: here.length }) : '', down ? '' : linkText(l, n)].filter(Boolean).join(', ') || (n.foreign ? _('fremdes Gerät') : WH.isRouter(n) || WH.isGate(n) ? n.board.model || _('Router') : '')}</span></span>${q == null ? '' : WH.badge(q)}</button>
 		${here.length || kids.length ? h`<div class="twigs">${here.length ? h`<div class="leaves">${here.map((c) => leaf(c, i))}</div>` : ''}${kids.map((k) => branch(k, i, on, deep + 1))}</div>` : ''}</div>`;
 }
 
@@ -173,7 +175,7 @@ WH.card({
 		const i = WH.i(), on = WH.online(i), root = tree.root, loose = WH.sortedNodes().filter((n) => n !== root && !tree.links.has(n) && !n.foreign), w = WH.wan, s = w && WH.wanCheck(i);
 		const trunk = h`${root ? branch(root, i, on, 0) : ''}${loose.map((n) => branch(n, i, on, 0))}`;
 
-		return h`${WH.head(_('Aufbau'), WH.button(names ? _('Nur Symbole') : _('Namen zeigen'), { act: 'names', kind: 'text' }))}<div class="panel tree">${w ? h`<div class="branch top ${s.tone}"><button class="knot tap" data-do="${w.active ? 'open|line|' + w.active : 'go|net'}"><span class="lead ${s.tone}">${WH.icon('public')}</span><span class="mid"><span class="t">Internet</span><span class="s">${s.text}</span></span></button><div class="twigs">${trunk}</div></div>` : trunk}</div>`;
+		return h`${WH.head(_('Aufbau'), WH.button(names ? _('Nur Symbole') : _('Namen zeigen'), { act: 'names', kind: 'text' }))}${WH.netChips ? WH.netChips() : ''}<div class="panel tree">${w ? h`<div class="branch top ${s.tone}"><button class="knot tap" data-do="${w.active ? 'open|line|' + w.active : 'go|net'}"><span class="lead ${s.tone}">${WH.icon('public')}</span><span class="mid"><span class="t">Internet</span><span class="s">${s.text}</span></span></button><div class="twigs">${trunk}</div></div>` : trunk}</div>`;
 	}
 });
 

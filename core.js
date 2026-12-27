@@ -6,7 +6,7 @@
 
 'use strict';
 
-window.WH = { version: '0.3.0', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
+window.WH = { version: '0.4.0', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
 
 (() => {
 
@@ -137,7 +137,7 @@ class Store {
 }
 
 const loaded = {};
-const script = (src) => loaded[src] = loaded[src] || new Promise((done, fail) => {
+const script = WH.script = (src) => loaded[src] = loaded[src] || new Promise((done, fail) => {
 	const s = document.createElement('script');
 
 	s.src = src + (WH.stamp ? '?v=' + WH.stamp : '');
@@ -154,7 +154,7 @@ const net = WH.net = {
 	nodes: new Map(),      // id -> Node
 	clients: new Map(),    // id -> { id, mac, name, ... }
 	store: new Store(),
-	labels: {},            // names and icons chosen by people
+	labels: {},            // names, symbols and tags chosen by people
 	entry: null,           // the device this page was loaded from
 	tick: 5000,
 	readyAt: 0,            // time of the newest complete sample
@@ -245,6 +245,7 @@ class Node {
 
 		if (!x.result || x.result[0] !== 0 || !x.result[1]) return false;
 		this.sid = x.result[1].ubus_rpc_session;
+		this.fresh = true;
 		remember(this, stay);
 		return true;
 	}
@@ -258,13 +259,20 @@ class Node {
 
 		if (board.error === DENIED) return false;
 
+		// rights are fixed at sign-in: after an update an old session lacks the new ones
+		if (rights.ubus && !this.fresh && this.caps.wrthog && this.caps.wrthog.networks) {
+			this.rights = rights.ubus;
+			if (!this.may('wrthog', 'networks')) { this.stale = true; return false; }
+		}
+		this.stale = false;
+
 		this.board = board;
 		this.rights = rights.ubus || null;
 		this.helper = info.error ? null : info;
 		this.name = board.hostname || this.name;
 		this.offset = info.time ? Math.round((Date.now() / 1000 - info.time) / 60) * 60 : 0;
 
-		if (info.labels) Object.keys(info.labels).forEach((k) => { if (!net.labels[k]) net.labels[k] = info.labels[k]; });
+		if (info.labels) Object.keys(info.labels).forEach((k) => { if (!net.labels[k]) net.labels[k] = label(info.labels[k]); });
 
 		// own modules: any file in /www/wrthog/extra/ of the entry device
 		if (this === net.entry)
@@ -495,15 +503,17 @@ document.addEventListener('visibilitychange', () => {
 
 // ------------------------------------------------------------------- labels
 
-WH.setLabel = async (key, name, icon) => {
-	const k = key.replace(/[^a-z0-9]/g, '_');
+const label = (l) => ({ name: l.name || '', icon: l.icon || '', tags: Array.isArray(l.tags) ? l.tags : (l.tags || '').split(',').filter(Boolean) });
 
-	if (name || icon) net.labels[k] = { name, icon }; else delete net.labels[k];
+WH.setLabel = async (key, name, icon, tags) => {
+	const k = key.replace(/[^a-z0-9]/g, '_'), l = label({ name, icon, tags: tags || (net.labels[k] || {}).tags });
+
+	if (l.name || l.icon || l.tags.length) net.labels[k] = l; else delete net.labels[k];
 
 	const to = Array.from(net.nodes.values()).filter((n) => n.online && n.has('wrthog.label'));
 
 	// every device keeps a copy, so each of them can be the entry
-	await Promise.all(to.map((n) => n.call([['wrthog', 'label', { key: k, name: name || '', icon: icon || '' }]]).catch(() => 0)));
+	await Promise.all(to.map((n) => n.call([['wrthog', 'label', { key: k, name: l.name, icon: l.icon, tags: l.tags.join(',') }]]).catch(() => 0)));
 	if (!to.length) WH.keep('labels', net.labels);
 	WH.emit('change');
 };

@@ -16,7 +16,7 @@ const rnd = (a, b) => { let x = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 6
 const wave = (a, t) => { const i = Math.floor(t), f = t - i, s = f * f * (3 - 2 * f); return rnd(a, i) * (1 - s) + rnd(a, i + 1) * s; };
 
 // names of the example devices for everybody who does not read German
-const EN = { 'AP-Oben': 'AP-Upstairs', 'AP-Unten': 'AP-Downstairs', Garten: 'Garden', Keller: 'Basement', 'x86/64 (virtuelle Maschine)': 'x86/64 (virtual machine)', 'Anbieter-Router': 'ISP-Router', Glasfaser: 'Fibre', '5G-Ersatz': '5G backup', Zuhause: 'Home', 'Annas-iPhone': 'iPhone-Anna', 'Schul-Laptop': 'School-Laptop', 'Sonos-Wohnzimmer': 'Sonos-Livingroom', 'Sonos-Kueche': 'Sonos-Kitchen', Trockner: 'Dryer', Waschmaschine: 'Washer', 'Drucker-HP': 'HP-Printer', 'Kamera-Einfahrt': 'Camera-Driveway', 'Kamera-Garten': 'Camera-Garden', Saugroboter: 'Vacuum', 'Shelly-Heizraum': 'Shelly-Boiler', 'Shelly-Flur': 'Shelly-Hallway', 'WLED-Regal': 'WLED-Shelf', Wechselrichter: 'Solar-Inverter', 'ESP-Gewaechshaus': 'ESP-Greenhouse', 'Thermostat-Bad': 'Thermostat-Bath', Fernseher: 'TV' };
+const EN = { 'AP-Oben': 'AP-Upstairs', 'AP-Unten': 'AP-Downstairs', Garten: 'Garden', Keller: 'Basement', 'x86/64 (virtuelle Maschine)': 'x86/64 (virtual machine)', 'Anbieter-Router': 'ISP-Router', Glasfaser: 'Fibre', '5G-Ersatz': '5G backup', Zuhause: 'Home', 'Annas-iPhone': 'iPhone-Anna', 'Schul-Laptop': 'School-Laptop', 'Sonos-Wohnzimmer': 'Sonos-Livingroom', 'Sonos-Kueche': 'Sonos-Kitchen', Trockner: 'Dryer', Waschmaschine: 'Washer', 'Drucker-HP': 'HP-Printer', 'Kamera-Einfahrt': 'Camera-Driveway', 'Kamera-Garten': 'Camera-Garden', Saugroboter: 'Vacuum', 'Shelly-Heizraum': 'Shelly-Boiler', 'Shelly-Flur': 'Shelly-Hallway', 'WLED-Regal': 'WLED-Shelf', Wechselrichter: 'Solar-Inverter', 'ESP-Gewaechshaus': 'ESP-Greenhouse', 'Thermostat-Bad': 'Thermostat-Bath', Fernseher: 'TV', 'Zuhause-IoT': 'Home-IoT', 'Gäste': 'Guests', gast: 'guest', 'Lisas-Handy': 'Phone-Lisa', Kinder: 'Kids', Arbeit: 'Work', 'Fernseher Wohnzimmer': 'Living room TV' };
 const named = (s) => (WH.code !== 'de' && EN[s]) || s;
 
 // ------------------------------------------------------------------- places
@@ -36,6 +36,13 @@ const ALL = [
 
 const devs = K === 'solo' ? ALL.slice(1, 2) : K === 'aps' ? [Object.assign(ALL[0], { host: named('Anbieter-Router'), silent: true, foreign: true }), ALL[1], ALL[2]] : ALL;
 const byKey = (k) => devs.find((d) => d.key === k), aps = devs.filter((d) => d.col !== undefined), helper = K !== 'solo';
+
+// the whole network has three VLANs, each with its own Wi-Fi
+const WIFI = { 'phy0-ap0': ['Zuhause', 'lan', 'a0'], 'phy1-ap0': ['Zuhause', 'lan', 'a1'], 'phy0-ap1': ['Zuhause-IoT', 'iot', 'a2'], 'phy1-ap1': ['Gäste', 'gast', 'a3'] }, VLAN = { lan: [1, '192.168.1.'], iot: [20, '192.168.20.'], gast: [30, '192.168.30.'] };
+
+if (K === 'voll') aps.forEach((d) => { d.radios['phy0-ap1'] = d.radios['phy0-ap0']; d.radios['phy1-ap1'] = d.radios['phy1-ap0']; });
+
+const ssidOf = (r) => named(WIFI[r][0]), radioFor = (p) => p.net === 'iot' ? 'phy0-ap1' : p.net === 'gast' ? 'phy1-ap1' : p.band === 2 ? 'phy0-ap0' : 'phy1-ap0';
 const now0 = Date.now(), entry = K === 'solo' || K === 'aps' ? devs.find((d) => d.key === 'oben') : byKey('oben');
 
 // ------------------------------------------------------------------- people
@@ -47,6 +54,8 @@ const DAYS = {
 	kind: [[0, 'kind'], [6.8, 'bad'], [7.1, 'kueche'], [7.5, ''], [13.4, 'kueche'], [14, 'kind'], [16.5, 'terrasse'], [17.2, 'kind'], [18.2, 'kueche'], [18.8, 'kind']]
 };
 
+const netFor = (p) => K !== 'voll' ? 'lan' : p[0] === 'Lisas-Handy' ? 'gast' : p[5] === 'iot' && p[3] === 2 ? 'iot' : 'lan';
+
 // name, mac, wifi generation, band, place, traffic, icon-friendly label
 const P = [
 	['Annas-iPhone', '4e:12:34:56:78:9a', 6, 5, 'anna', 'phone'], ['Pixel-9', 'fe:0a:11:22:33:44', 7, 5, 'ben', 'phone'], ['Galaxy-A54', '8a:55:21:09:4c:11', 6, 5, 'kind', 'phone', 1],
@@ -55,13 +64,13 @@ const P = [
 	['Trockner', 'd8:0d:17:00:00:04', 4, 2, 'garage', 'iot'], ['Waschmaschine', 'd8:0d:17:00:00:09', 4, 2, 'keller', 'iot'], ['Drucker-HP', '9c:7b:ef:05:06:07', 5, 2, 'buero', 'iot'],
 	['Kamera-Einfahrt', '10:27:f5:00:00:07', 5, 5, 'einfahrt', 'cam'], ['Kamera-Garten', '10:27:f5:00:00:08', 5, 5, 'terrasse', 'cam'], ['Bambu-P1S', '64:e8:33:0a:0b:0c', 4, 2, 'buero', 'iot'],
 	['Saugroboter', '50:ec:50:01:02:03', 4, 2, 'wohn', 'iot'], ['Shelly-Heizraum', '84:f3:eb:00:00:08', 4, 2, 'keller', 'iot'], ['Shelly-Flur', '84:f3:eb:00:00:09', 4, 2, 'kueche', 'iot'],
-	['WLED-Regal', 'ec:fa:bc:00:00:11', 4, 2, 'wohn', 'iot'], ['Wechselrichter', '30:83:98:00:00:12', 4, 2, 'garage', 'iot'], ['ESP-Gewaechshaus', '24:0a:c4:00:00:13', 4, 2, 'terrasse', 'iot'], ['Thermostat-Bad', '00:1a:22:00:00:14', 4, 2, 'bad', 'iot']
-].map((p, n) => ({ n, name: named(p[0]), mac: p[1], std: p[2], band: p[3], place: p[4], use: p[5], stubborn: p[6], ip: '192.168.1.' + (30 + n), ap: null, tx: 1e8 * rnd(n, 1), rx: 2e7 * rnd(n, 2), sent: 1e5, again: 1e4, d: 0, u: 0, s: null, hist: {} }))
-	.filter((p) => K !== 'solo' || p.n < 9);
+	['WLED-Regal', 'ec:fa:bc:00:00:11', 4, 2, 'wohn', 'iot'], ['Wechselrichter', '30:83:98:00:00:12', 4, 2, 'garage', 'iot'], ['ESP-Gewaechshaus', '24:0a:c4:00:00:13', 4, 2, 'terrasse', 'iot'], ['Thermostat-Bad', '00:1a:22:00:00:14', 4, 2, 'bad', 'iot'], ['Lisas-Handy', 'da:33:41:7c:90:15', 6, 5, 'wohn', 'phone']
+].map((p, n) => ({ n, name: named(p[0]), mac: p[1], std: p[2], band: p[3], place: p[4], use: p[5], stubborn: p[6], ip: VLAN[netFor(p)][1] + (30 + n), net: netFor(p), ap: null, tx: 1e8 * rnd(n, 1), rx: 2e7 * rnd(n, 2), sent: 1e5, again: 1e4, d: 0, u: 0, s: null, hist: {} }))
+	.filter((p) => K === 'voll' || p.n < (K === 'solo' ? 9 : 22));
 
-const WIRED = [['NAS', '00:11:32:00:00:01', 'router', 'lan3', '192.168.1.10'], ['Home-Assistant', '02:42:ac:00:00:02', 'router', 'lan3', '192.168.1.11'], ['Gaming-PC', '2c:f0:5d:00:00:02', 'oben', 'lan2', '192.168.1.12'], ['Fernseher', '04:5d:4b:00:00:03', 'unten', 'lan1', '192.168.1.13'], ['Hue-Bridge', '00:17:88:00:00:04', 'unten', 'lan2', '192.168.1.14']];
+const WIRED = [['NAS', '00:11:32:00:00:01', 'router', 'lan3', '192.168.1.10'], ['Home-Assistant', '02:42:ac:00:00:02', 'router', 'lan3', '192.168.1.11'], ['Gaming-PC', '2c:f0:5d:00:00:02', 'oben', 'lan2', '192.168.1.12'], ['Fernseher', '04:5d:4b:00:00:03', 'unten', 'lan1', '192.168.1.13'], ['Hue-Bridge', '00:17:88:00:00:04', 'unten', 'lan2', K === 'voll' ? '192.168.20.14' : '192.168.1.14']];
 
-const LABELS = K === 'voll' ? { w_wan: { name: named('Glasfaser') }, w_wwan: { name: named('5G-Ersatz') } } : {};
+const kids = { name: '', icon: '', tags: named('Kinder') }, LABELS = K === 'voll' ? { w_wan: { name: named('Glasfaser') }, w_wwan: { name: named('5G-Ersatz') }, '8a5521094c11': kids, '701ab8415263': kids, '98415c020304': kids, '3c22fb102030': { name: '', icon: '', tags: named('Arbeit') } } : {};
 
 const hourOf = (slot) => { const d = new Date(slot * MIN); return d.getHours() + d.getMinutes() / 60; };
 const roomOf = (p, hour) => { const l = DAYS[p.place]; if (!l) return p.place; let r = ''; for (const [t, x] of l) if (hour + (rnd(p.n, 3) - 0.5) * 0.3 >= t) r = x; return r; };
@@ -120,7 +129,7 @@ function step(slot) {
 		for (const d of aps) {
 			const a = p.hist[d.key] = p.hist[d.key] || { r: '', s: '', d: '', u: '' }, on = p.ap === d;
 
-			a.r += on ? enc(p.band === 2 ? 0 : 1) : ' '; a.s += on ? enc(-p.s - 20) : ' '; a.d += on ? enc(lg(p.d * 1000, 4.5)) : ' '; a.u += on ? enc(lg(p.u * 1000, 4.5)) : ' ';
+			a.r += on ? enc(Object.keys(WIFI).indexOf(radioFor(p))) : ' '; a.s += on ? enc(-p.s - 20) : ' '; a.d += on ? enc(lg(p.d * 1000, 4.5)) : ' '; a.u += on ? enc(lg(p.u * 1000, 4.5)) : ' ';
 		}
 	}
 
@@ -164,7 +173,7 @@ function advance() {
 
 // ------------------------------------------------------------ the answers
 
-const bssid = (d, r) => d.mac + (r === 'phy0-ap0' ? 'a0' : 'a1'), freq = (r) => r[0] === 2 ? 2407 + r[1] * 5 : 5000 + r[1] * 5;
+const bssid = (d, r) => d.mac + WIFI[r][2], freq = (r) => r[0] === 2 ? 2407 + r[1] * 5 : 5000 + r[1] * 5;
 const rate = (p) => ({ rate: Math.round([72.2, 433.3, 960.8, 1441][p.std - 4] * 1000 * Math.max(0.12, Math.min(1, (p.s + 92) / 38))), ht: p.std === 4, vht: p.std === 5, he: p.std === 6, eht: p.std === 7, mhz: p.band === 5 ? 80 : 20 });
 const own = (d) => [d.mac + '01'].concat(Object.keys(d.radios).map((r) => bssid(d, r)));
 const S = { ubus_rpc_session: 'string' };
@@ -180,8 +189,9 @@ function offers(d) {
 	}
 	if (d.router || K !== 'voll') o['luci-rpc'] = { getHostHints: S, getDHCPLeases: S };
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
+	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, traffic: S, relay: S, label: S, scan: S, probe: S };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, relay: S, label: S, scan: S, probe: S };
 	return o;
 }
 
@@ -191,10 +201,10 @@ const A = {
 	'system.board': (d) => ({ kernel: d.version === '25.12.6' ? '6.12.112' : '6.6.110', hostname: d.host, model: d.model, release: { distribution: 'OpenWrt', version: d.version } }),
 	'system.info': (d) => ({ uptime: 1.6e6 + d.addr.length * 9e4, load: [loadOf(d, Date.now() / MIN) / 100 * 4 * 65536, 0, 0], memory: memory(d), root: { total: 17920, used: 1229 + d.load * 40 } }),
 	'network.interface.dump': (d) => {
-		const lan = { interface: 'lan', up: true, uptime: 1.6e6, l3_device: 'br-lan', proto: 'static', 'ipv4-address': [{ address: d.addr, mask: 24 }], route: d.router ? [] : [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }] };
+		const lan = { interface: 'lan', up: true, uptime: 1.6e6, l3_device: K === 'voll' ? 'br-lan.1' : 'br-lan', proto: 'static', 'ipv4-address': [{ address: d.addr, mask: 24 }], route: d.router ? [] : [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.1.1' }] };
 
 		if (!d.router) return { interface: [lan] };
-		return { interface: [lan, { interface: 'gast', up: true, uptime: 1.6e6, l3_device: 'br-gast', proto: 'static', 'ipv4-address': [{ address: '192.168.2.1', mask: 24 }], route: [] },
+		return { interface: [lan, ...['iot', 'gast'].map((x) => ({ interface: named(x), up: true, uptime: 1.6e6, l3_device: 'br-lan.' + VLAN[x][0], proto: 'static', 'ipv4-address': [{ address: VLAN[x][1] + '1', mask: 24 }], route: [] })),
 			{ interface: 'wan', up: wan.p === 0, uptime: Math.round((Date.now() - (down + 15) * MIN) / 1000), l3_device: 'eth1', proto: 'dhcp', metric: 10, 'ipv4-address': [{ address: '100.72.3.4', mask: 10 }], 'dns-server': ['1.1.1.1'], route: [{ target: '0.0.0.0', mask: 0, nexthop: '100.64.0.1' }] },
 			{ interface: 'wwan', up: true, uptime: 5.2e5, l3_device: 'usb0', proto: 'dhcp', metric: 20, 'ipv4-address': [{ address: '192.168.42.17', mask: 24 }], route: [{ target: '0.0.0.0', mask: 0, nexthop: '192.168.42.129' }] }] };
 	},
@@ -212,17 +222,17 @@ const A = {
 
 		const r = d.radios[a.device];
 
-		return { mode: 'Master', ssid: named('Zuhause'), bssid: bssid(d, a.device), channel: r[1], center_chan1: r[2] === 40 ? r[1] - 2 : r[1] + (r[2] === 80 ? 6 : 0), frequency: freq(r), txpower: r[4], noise: -93, htmode: r[3], htmodes: r[0] === 2 ? ['HT20', 'HT40', 'HE20', 'HE40'] : ['VHT20', 'VHT40', 'VHT80', 'HE20', 'HE40', 'HE80', 'HE160'], encryption: { enabled: true } };
+		return { mode: 'Master', ssid: ssidOf(a.device), bssid: bssid(d, a.device), channel: r[1], center_chan1: r[2] === 40 ? r[1] - 2 : r[1] + (r[2] === 80 ? 6 : 0), frequency: freq(r), txpower: r[4], noise: -93, htmode: r[3], htmodes: r[0] === 2 ? ['HT20', 'HT40', 'HE20', 'HE40'] : ['VHT20', 'VHT40', 'VHT80', 'HE20', 'HE40', 'HE80', 'HE160'], encryption: { enabled: true } };
 	},
-	'iwinfo.assoclist': (d, a) => ({ results: P.filter((p) => p.ap === d && (p.band === 2) === (a.device === 'phy0-ap0')).map((p) => ({ mac: p.mac.toUpperCase(), signal: p.s + Math.round((wave(p.n + 20, Date.now() / 6000) - 0.5) * 3), noise: -93, inactive: 40, connected_time: Math.round((Date.now() - p.since) / 1000) + 40, tx: Object.assign({ bytes: Math.round(p.tx), packets: Math.round(p.sent), retries: Math.round(p.again) }, rate(p)), rx: Object.assign({ bytes: Math.round(p.rx), packets: 1 }, rate(p)) })) }),
+	'iwinfo.assoclist': (d, a) => ({ results: P.filter((p) => p.ap === d && radioFor(p) === a.device).map((p) => ({ mac: p.mac.toUpperCase(), signal: p.s + Math.round((wave(p.n + 20, Date.now() / 6000) - 0.5) * 3), noise: -93, inactive: 40, connected_time: Math.round((Date.now() - p.since) / 1000) + 40, tx: Object.assign({ bytes: Math.round(p.tx), packets: Math.round(p.sent), retries: Math.round(p.again) }, rate(p)), rx: Object.assign({ bytes: Math.round(p.rx), packets: 1 }, rate(p)) })) }),
 	'iwinfo.survey': (d, a) => { const s = survey[d.key + a.device] || { a: 1, b: 0 }; return { results: [{ mhz: freq(d.radios[a.device]), noise: 163, active_time: Math.round(s.a), busy_time: Math.round(s.b) }] }; },
 	'usteer.get_clients': (d) => {
 		const o = {};
 
-		for (const p of P) if (p.ap) { o[p.mac] = {}; for (const x of aps) for (const s of [Math.round(hears(p, x.col, p.room, Date.now() / MIN))]) if (s > -89) o[p.mac][(x === d ? '' : x.addr + '#') + 'hostapd.' + (p.band === 2 ? 'phy0-ap0' : 'phy1-ap0')] = { connected: p.ap === x, signal: p.ap === x ? p.s : s }; }
+		for (const p of P) if (p.ap) { o[p.mac] = {}; for (const x of aps) for (const s of [Math.round(hears(p, x.col, p.room, Date.now() / MIN))]) if (s > -89) o[p.mac][(x === d ? '' : x.addr + '#') + 'hostapd.' + radioFor(p)] = { connected: p.ap === x, signal: p.ap === x ? p.s : s }; }
 		return o;
 	},
-	'usteer.remote_info': (d) => { const o = {}; for (const x of aps) if (x !== d) for (const r of Object.keys(x.radios)) o[`${x.addr}#hostapd.${r}`] = { bssid: bssid(x, r), ssid: named('Zuhause'), freq: freq(x.radios[r]), noise: -93, load: Math.round(busyOf(x, r, Date.now() / MIN)) }; return o; },
+	'usteer.remote_info': (d) => { const o = {}; for (const x of aps) if (x !== d) for (const r of Object.keys(x.radios)) o[`${x.addr}#hostapd.${r}`] = { bssid: bssid(x, r), ssid: ssidOf(r), freq: freq(x.radios[r]), noise: -93, load: Math.round(busyOf(x, r, Date.now() / MIN)) }; return o; },
 	'dawn.get_network': () => { const o = {}; for (const x of aps) for (const r of Object.keys(x.radios)) { const e = o[bssid(x, r).toUpperCase()] = { channel: x.radios[r][1], freq: freq(x.radios[r]), hostname: x.host, iface: r }; P.forEach((p) => { if (p.ap === x && (p.band === 2) === (r === 'phy0-ap0')) e[p.mac.toUpperCase()] = { signal: p.s }; }); } return { [named('Zuhause')]: o }; },
 	'dawn.get_hearing_map': () => { const o = {}; P.forEach((p) => { if (p.ap) { const e = o[p.mac.toUpperCase()] = {}; aps.forEach((x) => { e[bssid(x, p.band === 2 ? 'phy0-ap0' : 'phy1-ap0').toUpperCase()] = { signal: p.ap === x ? p.s : Math.round(hears(p, x.col, p.room, Date.now() / MIN)) }; }); } }); return { [named('Zuhause')]: o }; },
 	'luci-rpc.getHostHints': () => { const o = {}; P.forEach((p) => { o[p.mac.toUpperCase()] = { ipaddrs: [p.ip], name: p.name }; }); if (K !== 'solo') WIRED.forEach((w) => { o[w[1].toUpperCase()] = { ipaddrs: [w[4]], name: named(w[0]) }; }); devs.forEach((d) => { o[(d.mac + '01').toUpperCase()] = { ipaddrs: [d.addr], name: d.host }; }); return o; },
@@ -239,16 +249,39 @@ const A = {
 		if (!n) return { api: 1, step: 60, t: slotNow, n: 0 };
 		if (d.col !== undefined) P.forEach((p) => { const x = p.hist[d.key]; if (cut(x.s).trim()) c[p.mac] = { r: cut(x.r), s: cut(x.s), d: cut(x.d), u: cut(x.u) }; });
 		Object.keys(d.radios).forEach((k) => { r[k] = cut(H.r[d.key + k]); });
-		return { api: 1, step: 60, t: slotNow, n, names: ['phy0-ap0', 'phy1-ap0'], wans: d.router ? ['wan', 'wwan'] : [], c, r, w: d.router ? { p: cut(H.w.p), d: cut(H.w.d), u: cut(H.w.u), l: cut(H.w.l), x: cut(H.w.x) } : {}, l: cut(H.l[d.key]), m: cut(H.l[d.key]).replace(/[^ ]/g, enc(d.ram * 0.9)) };
+		return { api: 1, step: 60, t: slotNow, n, names: Object.keys(WIFI), wans: d.router ? ['wan', 'wwan'] : [], c, r, w: d.router ? { p: cut(H.w.p), d: cut(H.w.d), u: cut(H.w.u), l: cut(H.w.l), x: cut(H.w.x) } : {}, l: cut(H.l[d.key]), m: cut(H.l[d.key]).replace(/[^ ]/g, enc(d.ram * 0.9)) };
 	},
 	'wrthog.links': (d) => {
 		const ports = {}, below = (x) => d.key === 'router' ? (x.key === 'oben' ? 'lan1' : 'lan2') : d.key === 'unten' && x.key === 'garten' ? 'phy1-ap0.sta1' : d.ports.wan ? 'wan' : 'phy1-sta0';
 
 		for (const x of devs) if (x !== d) own(x).forEach((m) => { ports[m] = below(x); });
 		WIRED.forEach((w) => { const x = byKey(w[2]); if (x) ports[w[1]] = x === d ? w[3] : below(x); });
-		P.forEach((p) => { if (p.ap) ports[p.mac] = p.ap === d ? (p.band === 2 ? 'phy0-ap0' : 'phy1-ap0') : below(p.ap); });
+		P.forEach((p) => { if (p.ap) ports[p.mac] = p.ap === d ? radioFor(p) : below(p.ap); });
 		return { ports, own: own(d), lldp: [] };
 	},
+	'wrthog.networks': (d) => {
+		const ap = d.col !== undefined, all = Object.keys(VLAN);
+
+		if (K !== 'voll') return { nets: [{ name: 'lan', dev: 'br-lan', vlan: null, up: true, addr: d.addr, mask: 24, wan: true }], ssids: Object.fromEntries(Object.keys(d.radios).map((r) => [r, { ssid: ssidOf(r), net: 'lan' }])), vlans: [] };
+
+		// cables to other devices carry everything, sockets for things only one VLAN
+		const trunk = d.router ? ['lan1', 'lan2'] : d.uplink ? [] : ['wan'], single = { router: { lan3: 'lan' }, oben: { lan1: 'lan', lan2: 'lan', lan3: 'lan' }, unten: { lan1: 'lan', lan2: 'iot', lan3: 'lan' } }[d.key] || {};
+
+		return {
+			nets: all.map((x) => ({ name: named(x), dev: 'br-lan.' + VLAN[x][0], vlan: VLAN[x][0], up: true, addr: d.router ? VLAN[x][1] + '1' : x === 'lan' ? d.addr : undefined, mask: d.router || x === 'lan' ? 24 : undefined, wan: !d.router && x === 'lan' })),
+			ssids: ap ? Object.fromEntries(Object.keys(WIFI).map((r) => [r, { ssid: ssidOf(r), net: named(WIFI[r][1]), isolate: r === 'phy1-ap1' }])) : {},
+			vlans: d.uplink ? [] : all.map((x) => ({ id: VLAN[x][0], dev: 'br-lan', ports: Object.assign(Object.fromEntries(trunk.map((p) => [p, x === 'lan' ? 'u' : 't'])), Object.fromEntries(Object.keys(single).filter((p) => single[p] === x).map((p) => [p, 'u']))) }))
+		};
+	},
+	'umdns.browse': () => {
+		const at = (n) => (WIRED.find((w) => w[0] === n) || [])[4] || (P.find((p) => p.name === named(n)) || {}).ip, e = (n, txt) => ({ [n]: { iface: 'br-lan', port: 80, txt, ipv4: [at(n)] } });
+
+		return {
+			'_googlecast._tcp': e('Fernseher', ['md=BRAVIA 4K', 'fn=' + named('Fernseher Wohnzimmer')]), '_ipp._tcp': e('Drucker-HP', ['ty=HP OfficeJet Pro 9010', 'usb_MFG=HP']), '_hue._tcp': e('Hue-Bridge', ['modelid=BSB002']), '_home-assistant._tcp': e('Home-Assistant', ['version=2026.12.3']), '_wled._tcp': e('WLED-Regal', []),
+			'_sonos._tcp': Object.assign(e('Sonos-Wohnzimmer', []), e('Sonos-Kueche', [])), '_smb._tcp': e('NAS', []), '_shelly._tcp': Object.assign(e('Shelly-Flur', ['app=Plus1PM', 'gen=2']), e('Shelly-Heizraum', ['app=Pro4PM', 'gen=2']))
+		};
+	},
+	'umdns.update': () => ({}),
 	'wrthog.traffic': (d) => {
 		if (!d.router || K !== 'voll') return { available: false };
 
@@ -261,8 +294,8 @@ const A = {
 	},
 	'wrthog.scan': () => { scanUntil = Date.now() + 6000; extra = true; return { scanning: 254 }; },
 	'wrthog.probe': () => ({ ok: true }),
-	'wrthog.label': (d, a) => { if (a.name || a.icon) LABELS[a.key] = { name: a.name, icon: a.icon }; else delete LABELS[a.key]; return { labels: LABELS }; },
-	'network.wireless.status': (d) => { const o = {}; Object.keys(d.radios).forEach((k, i) => { const r = d.radios[k]; o['radio' + i] = { up: true, config: { channel: r[1], htmode: r[3], txpower: r[4] }, interfaces: [{ ifname: k }] }; }); return o; },
+	'wrthog.label': (d, a) => { if (a.name || a.icon || a.tags) LABELS[a.key] = { name: a.name, icon: a.icon, tags: a.tags }; else delete LABELS[a.key]; return { labels: LABELS }; },
+	'network.wireless.status': (d) => { const o = {}; ['phy0', 'phy1'].forEach((k, i) => { const r = d.radios[k + '-ap0']; if (r) o['radio' + i] = { up: true, config: { channel: r[1], htmode: r[3], txpower: r[4] }, interfaces: Object.keys(d.radios).filter((x) => x.startsWith(k)).map((ifname) => ({ ifname })) }; }); return o; },
 	'iwinfo.freqlist': (d, a) => ({ results: (d.radios[a.device][0] === 2 ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13] : [36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140]).map((c) => ({ channel: c, mhz: c < 15 ? 2407 + c * 5 : 5000 + c * 5 })) }),
 	'iwinfo.txpowerlist': (d, a) => ({ results: Array.from({ length: d.radios[a.device][0] === 2 ? 21 : 24 }, (x, k) => ({ dbm: k })) }),
 	'uci.set': (d, a) => { (d.plan = d.plan || {})[a.section] = Object.assign({}, a.values); return {}; },

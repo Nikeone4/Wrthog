@@ -10,7 +10,7 @@
 #   sh wrthog.sh /tmp/wrthog [de|en]                 from a folder
 #   sh /www/wrthog/install.sh remove             take everything away again
 
-VERSION=0.3.0
+VERSION=0.4.0
 WWW=/www/wrthog
 ACL=/usr/share/rpcd/acl.d
 KEEP=/lib/upgrade/keep.d/wrthog
@@ -146,12 +146,24 @@ else
 	yes "Sollen in Wrthog auch Funkeinstellungen geändert werden dürfen? [j/N] " "Allow Wrthog to change radio settings as well? [y/N] " n && RIGHTS=y
 fi
 
+# Devices tell over mDNS what they are. umdns listens, 30 kB are well spent.
+EXTRA=
+if [ $HELPER = 1 ] && [ "${FLASH:-0}" -ge 1500 ] && [ ! -e /usr/sbin/umdns ] && ! pidof avahi-daemon >/dev/null 2>&1; then
+	yes "Auch das kleine Paket umdns installieren? Damit erkennt Wrthog Fernseher, Lautsprecher und Drucker genauer. [J/n] " "Install the small package umdns as well? It lets Wrthog recognise televisions, speakers and printers better. [Y/n] " y && EXTRA=umdns
+fi
+
 # ------------------------------------------------------------------- set up
 
 if [ -n "$MISSING" ]; then
 	say "Installiere$MISSING" "Installing$MISSING"
 	$UPDATE >/dev/null 2>&1
 	$ADD $MISSING || die "die Pakete ließen sich nicht installieren." "the packages could not be installed."
+fi
+
+if [ -n "$EXTRA" ]; then
+	[ -n "$MISSING" ] || $UPDATE >/dev/null 2>&1
+	say "Installiere $EXTRA" "Installing $EXTRA"
+	$ADD $EXTRA >/dev/null 2>&1 || say "$EXTRA ließ sich nicht installieren, Wrthog läuft auch ohne." "$EXTRA could not be installed, Wrthog works without it."
 fi
 
 if [ -n "$P1" ]; then
@@ -166,7 +178,8 @@ ID=$(sed -n 's/.*"id":"\([0-9a-f]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
 mkdir -p "$WWW" "$ACL" "${KEEP%/*}" || die "die Ordner lassen sich nicht anlegen." "the folders cannot be created."
 for f in "$WWW"/*; do case "$f" in */node.json|*/extra) ;; *) rm -rf "$f" ;; esac; done
 cp -r "$TMP/." "$WWW/" || die "Kopieren fehlgeschlagen." "copying failed."
-printf '{"app":"wrthog","api":1,"version":"%s","id":"%s"}\n' "$NEW" "$ID" > "$WWW/node.json"
+HOST=$(uci -q get system.@system[0].hostname | tr -cd '0-9A-Za-z._-')
+printf '{"app":"wrthog","api":1,"version":"%s","id":"%s","name":"%s"}\n' "$NEW" "$ID" "$HOST" > "$WWW/node.json"
 chmod 755 "$WWW" "$WWW"/*/
 chmod 644 "$WWW"/*.* "$WWW"/*/*
 
@@ -186,7 +199,9 @@ if [ $HELPER = 1 ]; then
 	cp "$WWW/setup/wrthogd" /usr/sbin/wrthogd && chmod 755 /usr/sbin/wrthogd
 	cp "$WWW/setup/wrthog.init" /etc/init.d/wrthog && chmod 755 /etc/init.d/wrthog
 	/etc/init.d/wrthog enable
-	/etc/init.d/wrthog restart
+	# "restart" would complain about a service that has never run before
+	/etc/init.d/wrthog stop >/dev/null 2>&1
+	/etc/init.d/wrthog start
 fi
 
 # survive an update of OpenWrt that keeps the settings

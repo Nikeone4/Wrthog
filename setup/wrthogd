@@ -17,7 +17,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -86,7 +86,7 @@ function loadConfig() {
 		if (s['.type'] == 'wrthog')
 			main = s;
 		else if (s['.type'] == 'label')
-			labels[name] = { name: s.name || '', icon: s.icon || '' };
+			labels[name] = { name: s.name || '', icon: s.icon || '', tags: s.tags || '' };
 	}
 
 	let nodes = main.node || [];
@@ -224,7 +224,16 @@ function ownAddresses() {
 
 // ---------------------------------------------------------------- history
 
-const NODE = parse(fs.readfile('/www/wrthog/node.json') || '') || {};
+const CARD = '/www/wrthog/node.json';
+const NODE = parse(fs.readfile(CARD) || '') || {};
+
+// others show this name before they are connected
+let host = replace(text('/proc/sys/kernel/hostname') || '', /[^0-9A-Za-z._-]/g, '');
+
+if (NODE.id && host != '' && NODE.name != host) {
+	NODE.name = host;
+	fs.writefile(CARD, sprintf('%J\n', NODE));
+}
 
 let hist = parse(fs.readfile(`${TMP}/history.json`) || '');
 
@@ -465,6 +474,9 @@ function verify(addr, done) {
 			k.id = j.id;
 			k.version = j.version;
 			k.api = j.api;
+
+			if (match(`${j.name}`, /^[0-9a-zA-Z._-]{1,63}$/))
+				k.name = j.name;
 			k.plain = !k.tls;
 
 			return end();
@@ -658,6 +670,83 @@ function links() {
 	return r;
 }
 
+// --------------------------------------------------------------- networks
+
+// Which network has which VLAN, which Wi-Fi leads into it and which port
+// carries it. Only what is needed for that: no keys and no passwords.
+function networks() {
+	let r = { nets: [], ssids: {}, vlans: [] }, vid = {}, c = cursor();
+
+	// "br-lan.20 | 20 | br-lan"
+	for (let l in split(fs.readfile('/proc/net/vlan/config') || '', '\n')) {
+		let m = match(l, /^([^ |]+) *\| *([0-9]+) *\|/);
+
+		if (m)
+			vid[m[1]] = +m[2];
+	}
+
+	for (let i in interfaces()) {
+		if (i.interface == 'loopback')
+			continue;
+
+		let dev = i.l3_device || i.device, vlan = vid[dev], a = (i['ipv4-address'] || [])[0];
+
+		// an old style bridge: the VLAN is the one of its cable ("eth0.20")
+		if (dev && !vlan)
+			for (let p in fs.glob(`/sys/class/net/${dev}/brif/*`))
+				vlan ??= vid[fs.basename(p)];
+
+		push(r.nets, {
+			name: i.interface, dev, vlan: vlan || null, up: !!i.up, addr: a?.address, mask: a?.mask,
+			wan: length(filter(i.route || [], x => x.target == '0.0.0.0' && !x.mask)) > 0
+		});
+	}
+
+	for (let radio, s in call('network.wireless', 'status') || {})
+		for (let x in s.interfaces || [])
+			if (x.ifname && x.config?.mode == 'ap')
+				r.ssids[x.ifname] = { ssid: x.config.ssid, net: x.config.network?.[0], isolate: !!x.config.isolate };
+
+	c.load('network');
+
+	// DSA: "lan1:u*" is untagged, "lan2:t" is tagged
+	c.foreach('network', 'bridge-vlan', (s) => {
+		let ports = {}, l = s.ports || [];
+
+		for (let p in type(l) == 'array' ? l : split(l, ' ')) {
+			let m = match(p, /^([^:]+):?(.*)$/);
+
+			if (m)
+				ports[m[1]] = index(m[2], 't') >= 0 ? 't' : 'u';
+		}
+
+		if (+s.vlan > 0)
+			push(r.vlans, { id: +s.vlan, name: type(s.alias) == 'array' ? s.alias[0] : s.alias, dev: s.device, ports });
+	});
+
+	// swconfig: "0t 1 2 5t", the board file knows which socket has which number
+	let board = parse(fs.readfile('/etc/board.json') || '')?.switch || {};
+
+	c.foreach('network', 'switch_vlan', (s) => {
+		let name = {}, ports = {}, id = +(s.vid || s.vlan);
+
+		for (let p in board[s.device]?.ports || [])
+			name[p.num] = p.device ? 'cpu' + p.num : (p.role || 'port') + (p.index ?? '');
+
+		for (let p in split(s.ports || '', ' ')) {
+			let m = match(p, /^([0-9]+)(.*)$/);
+
+			if (m)
+				ports[name[m[1]] || 'port' + m[1]] = index(m[2], 't') >= 0 ? 't' : 'u';
+		}
+
+		if (id > 0)
+			push(r.vlans, { id, dev: s.device, ports });
+	});
+
+	return r;
+}
+
 // --------------------------------------------------------------- traffic
 
 let traffic = null, trafficAt = 0;
@@ -777,6 +866,11 @@ const service = {
 		call: (req) => req.reply(links())
 	},
 
+	networks: {
+		args: { ...S },
+		call: (req) => req.reply(networks())
+	},
+
 	traffic: {
 		args: { ...S },
 		call: (req) => {
@@ -847,11 +941,11 @@ const service = {
 	},
 
 	label: {
-		args: { key: '', name: '', icon: '', ...S },
+		args: { key: '', name: '', icon: '', tags: '', ...S },
 		call: (req) => {
-			let key = req.args.key, name = trim(replace(req.args.name || '', /[[:cntrl:]]/g, '')), icon = req.args.icon || '';
+			let key = req.args.key, name = trim(replace(req.args.name || '', /[[:cntrl:]]/g, '')), icon = req.args.icon || '', tags = trim(replace(req.args.tags || '', /[[:cntrl:]]/g, ''));
 
-			if (!match(key || '', /^[a-z0-9_]{1,40}$/) || key == 'main' || !match(icon, /^[a-z0-9_]{0,24}$/) || length(name) > 120)
+			if (!match(key || '', /^[a-z0-9_]{1,40}$/) || key == 'main' || !match(icon, /^[a-z0-9_]{0,24}$/) || length(name) > 120 || length(tags) > 400)
 				return req.reply({ error: 'invalid' });
 
 			let c = cursor();
@@ -859,7 +953,7 @@ const service = {
 			c.load('wrthog');
 			c.delete('wrthog', key);
 
-			if (name != '' || icon != '') {
+			if (name != '' || icon != '' || tags != '') {
 				c.set('wrthog', key, 'label');
 
 				if (name != '')
@@ -867,6 +961,9 @@ const service = {
 
 				if (icon != '')
 					c.set('wrthog', key, 'icon', icon);
+
+				if (tags != '')
+					c.set('wrthog', key, 'tags', tags);
 			}
 
 			c.commit('wrthog');
