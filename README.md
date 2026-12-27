@@ -82,8 +82,9 @@ follows your device. If it asks for less transparency, the bars are opaque.
   why something is not possible there
 
 Networks and VLANs are only shown so far. Radio settings, services and internet
-breaks can be changed as well, if you allow it during the installation. Firewall
-and routing need a permission of their own.
+breaks can be changed as well, if you allow it. Firewall and routing need a
+permission of their own. The installer asks for both, and System, Access, Rights
+changes the answer at any time.
 
 ## What makes it fit
 
@@ -159,7 +160,8 @@ devices, then one tap connects them.
 
 To update, run the same line again. Names, tags and the password stay.
 
-Or say yes when the installer asks about updates. Then one button in the
+Or say yes when the installer asks about updates, or allow it later under
+System, Access, Rights. Then one button in the
 settings updates all devices, one after the other, or only the one you choose. Each device looks at this
 repository once a day, but only installs when you press the button. It verifies
 the checksums, keeps a copy of the old version and returns to it if the new one
@@ -350,6 +352,11 @@ file in `/usr/share/rpcd/acl.d/` and its name to the login `wrthog` in
   with its own login in front. Never forward the port: LuCI is on it as well.
 * The password is separate from the root password and is sent like LuCI sends
   it: unencrypted unless you use https.
+* What Wrthog may change can be set under System, Access, Rights. That takes the
+  root password of the device, the Wrthog password is not enough. Wrthog passes
+  it to that device once and keeps it nowhere. Five wrong attempts make it wait
+  a minute. A right that is taken away ends at once, also for everybody who is
+  signed in.
 * The relay only talks to devices that were found and verified, only signs in
   as `wrthog`, and never passes a request through a second relay.
 

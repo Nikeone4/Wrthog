@@ -20,6 +20,7 @@ WH.module({
 	needs: ['uci.apply'],
 	when: (n) => n.has('network.wireless.status') && n.has('uci.set'),
 	suits: (n) => WH.isAp(n),
+	right: 'config',
 	missing: () => _('nur Lesen erlaubt'),
 	pkg: 'wrthogd',
 	how: () => _('Führe die Installation auf dem Gerät noch einmal aus und erlaube dabei Änderungen:')

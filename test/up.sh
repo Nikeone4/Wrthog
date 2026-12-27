@@ -14,8 +14,9 @@ for n in ${@:-oben unten garten router}; do
 	D=/tmp/nw/$n; mkdir -p $D/{ubus,config,www/wrthog/mod,tmp}
 	cp -r $F/www/wrthog/. $D/www/wrthog/; echo "{\"app\":\"wrthog\",\"api\":1,\"version\":\"0.7.6\",\"id\":\"id$n\"}" > $D/www/wrthog/node.json
 	cp $F/etc/config/wrthog $D/config/ 2>/dev/null
+	RO=$($P/bin/uhttpd -m 'Wurzel "y" 34'); [ -n "$OFFEN" ] && RO='$p$root'
 	PW='$1$$9kIM2qTVaYwsKkf7lMAYR1'; [ $n = unten ] && [ -n "$ANDERES" ] && PW=$($P/bin/uhttpd -m "anderes-Passwort")
-	printf "config login\n\toption username 'root'\n\toption password 'x'\n\tlist read '*'\n\tlist write '*'\n\nconfig login 'wrthog'\n\toption username 'wrthog'\n\toption password '%s'\n\tlist read 'wrthog'\n\tlist write 'wrthog'\n" "$PW" > $D/config/rpcd
+	printf "config login\n\toption username 'root'\n\toption password '$RO'\n\tlist read '*'\n\tlist write '*'\n\nconfig login 'wrthog'\n\toption username 'wrthog'\n\toption password '%s'\n\tlist read 'wrthog'\n\tlist write 'wrthog'\n" "$PW" > $D/config/rpcd
 	[ -n "$AENDERN" ] && [ $n != garten ] && printf "\tlist read 'wrthog-config'\n\tlist write 'wrthog-config'\n" >> $D/config/rpcd
 	false && printf "config wifi-device 'radio0'\n\toption type 'mac80211'\n\toption band '2g'\n\toption channel '6'\n\toption htmode 'HE40'\n\nconfig wifi-iface 'default_radio0'\n\toption device 'radio0'\n\toption mode 'ap'\n\toption ssid 'Zuhause'\n\toption encryption 'psk2'\n\toption key 'geheim-geheim'\n" > $D/config/wireless
 	R=$P/sbin/rpcd; H=$P/bin/uhttpd; [ $n = garten ] && R=$HOST/ow23/sbin/rpcd && H=$HOST/ow23/bin/uhttpd

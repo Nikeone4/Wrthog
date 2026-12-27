@@ -306,7 +306,7 @@ WH.does.style = (k) => { WH.keep('rules', k); WH.render(); };
 WH.does.expert = () => { WH.keep('rules', 'x'); WH.does.go('traffic', 'rules'); };
 
 const card = (o) => WH.card(Object.assign({ page: 'traffic', tab: 'rules' }, o, { when: () => !!gate() && (!o.style || o.style === style()) && (!o.when || o.when()) }));
-const note = WH.mayNote = () => may() ? '' : h`<p class="note">${gate().fw.old ? _('Zum Ändern braucht der Router OpenWrt 23.05 oder neuer.') : _('Ändern geht erst mit dem Recht für Firewall und Routing. Das vergibst du bei der Installation auf {name}.', { name: gate().label })}</p>`;
+const note = WH.mayNote = () => may() ? '' : !gate().fw.old && WH.canAllow(gate(), 'firewall') ? WH.allow([gate()], 'firewall', _('Wrthog zeigt die Firewall hier nur an. Zum Ändern braucht es dein Ja.')) : h`<p class="note">${gate().fw.old ? _('Zum Ändern braucht der Router OpenWrt 23.05 oder neuer.') : _('Ändern geht erst mit dem Recht für Firewall und Routing. Das vergibst du bei der Installation auf {name}.', { name: gate().label })}</p>`;
 
 card({ id: 'fwstyle', order: 1, wide: true, html: () => WH.segments([['s', _('Einfach')], ['x', _('Experte')]], style(), 'style') });
 

@@ -19,7 +19,7 @@
 		},
 		"write": {
 			"ubus": {
-				"wrthog": [ "label", "scan", "probe", "forget" ]
+				"wrthog": [ "label", "scan", "probe", "forget", "rights" ]
 			}
 		}
 	}

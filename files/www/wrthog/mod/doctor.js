@@ -69,7 +69,7 @@ WH.card({
 	html() {
 		const [tone, icon, head, sub] = verdict(), m = mode(), able = nodes().some(may);
 
-		return h`${WH.head('Channel Doctor')}${WH.list([WH.row({ icon, tone, title: head, sub, wrap: true, more: true, act: 'open|doctor' })].concat(m === 'off' ? [] : plans().map(planRow)))}${able ? h`<div style="margin-top:12px">${WH.segments(MODES.map(([k, t]) => [k, t()]), m, 'doctormode')}</div><p class="note">${m ? TEXT[m]() : _('Die Geräte sind verschieden eingestellt. Wähle, was für alle gelten soll.')}</p>` : h`<p class="note">${_('Umstellen kann Wrthog nur mit dem Recht, Einstellungen zu ändern. Das vergibst du bei der Installation auf {name}.', { name: nodes().map((n) => n.label).join(', ') })}</p>`}`;
+		return h`${WH.head('Channel Doctor')}${WH.list([WH.row({ icon, tone, title: head, sub, wrap: true, more: true, act: 'open|doctor' })].concat(m === 'off' ? [] : plans().map(planRow)))}${able ? h`<div style="margin-top:12px">${WH.segments(MODES.map(([k, t]) => [k, t()]), m, 'doctormode')}</div><p class="note">${m ? TEXT[m]() : _('Die Geräte sind verschieden eingestellt. Wähle, was für alle gelten soll.')}</p>` : nodes().some((n) => WH.canAllow(n, 'config')) ? WH.allow(nodes(), 'config', _('Umstellen darf Wrthog noch nicht. Dazu braucht es dein Ja.')) : h`<p class="note">${_('Umstellen kann Wrthog nur mit dem Recht, Einstellungen zu ändern. Das vergibst du bei der Installation auf {name}.', { name: nodes().map((n) => n.label).join(', ') })}</p>`}`;
 	}
 });
 

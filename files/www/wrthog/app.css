@@ -145,6 +145,8 @@ h1,h2,h3,p,dl,dd,dt{margin:0;font-weight:inherit}
 .search:focus-within{outline:2px solid var(--primary)}
 .check{display:flex;align-items:center;gap:12px;min-height:48px;font-size:14px;cursor:pointer}
 .check input{appearance:none;-webkit-appearance:none;flex:none;width:51px;height:31px;margin:0;border-radius:16px;background:var(--surface-container-highest);position:relative;cursor:pointer;transition:background .2s}
+.check+.check{margin-top:16px}
+.note+.panel{margin-top:12px}
 .check input::after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0003;transition:transform .2s}
 .check input:checked{background:var(--on)}
 .check input:checked::after{transform:translateX(20px)}

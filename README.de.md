@@ -100,15 +100,17 @@ Wieder entfernen: `sh /www/wrthog/install.sh remove de`
 Dieselbe Zeile noch einmal ausführen. Namen, Tags und Passwort bleiben
 erhalten.
 
-Oder sag Ja, wenn das Skript nach Updates per Knopf fragt. Dann aktualisiert
-ein Knopf unter System, Updates alle Geräte nacheinander. Jedes sieht einmal am
-Tag auf GitHub nach, installiert aber nur auf Knopfdruck. Startet die neue
+Oder erlaube Updates per Knopf, bei der Installation oder später unter System,
+Zugang, Rechte. SSH brauchst du dafür nicht mehr. Dann aktualisiert ein Knopf
+unter System, Updates alle Geräte nacheinander oder nur eins. Jedes sieht einmal
+am Tag auf GitHub nach, installiert aber nur auf Knopfdruck. Startet die neue
 Version nicht, kehrt das Gerät von selbst zur alten zurück.
 
 ## Gut zu wissen
 
-* Ohne deine Zustimmung bei der Installation kann Wrthog nur lesen. Erlaubst du
-  Änderungen, stellt das Gerät die alten Funkeinstellungen von selbst wieder
+* Ohne deine Zustimmung kann Wrthog nur lesen. Was es darf, änderst du jederzeit
+  unter System, Zugang, Rechte, mit dem root-Passwort des Geräts. Erlaubst
+  du Änderungen, stellt das Gerät die alten Funkeinstellungen von selbst wieder
   her, falls etwas schiefgeht.
 * Firewall und Routing brauchen ein eigenes Ja. Wer das Wrthog-Passwort hat,
   könnte sonst Ports ins Internet öffnen. Ändern geht ab OpenWrt 23.05.

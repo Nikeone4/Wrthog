@@ -57,7 +57,8 @@ WH.sheets.updates = () => {
 			: null,
 		busy ? null : { key: 'list', html: h`${run ? h`<h3>${_('Alle Geräte')}</h3>` : ''}${WH.list(nodes().map((n) => WH.row({ icon: newer(v, has(n)) ? 'sync' : 'check', tone: newer(v, has(n)) ? 'warn' : 'good', title: n.label, sub: newer(v, has(n)) ? _('{a}, neu ist {b}', { a: has(n), b: v }) : _('{v}, aktuell', { v: has(n) }), more: ready.includes(n), act: ready.includes(n) ? 'open|update|' + n.id : null })))}${ready.length > 1 ? h`<p class="note">${_('Tippe auf ein Gerät, um nur dieses zu aktualisieren.')}</p>` : ''}` },
 		busy ? null : { key: 'do', html: h`<div class="btns">${ready.length ? WH.button(ready.length === 1 ? _('{name} aktualisieren', { name: ready[0].label }) : _('Alle {n} aktualisieren', { n: ready.length }), { act: 'updateall', icon: 'sync', kind: 'filled' }) : ''}${WH.button(looking ? _('Einen Moment …') : _('Nach Updates suchen'), { act: 'lookup', icon: 'travel_explore', off: looking || !net.entry.has('wrthog.release'), kind: ready.length ? 'outlined' : 'filled' })}</div>${bad ? h`<p class="note">${_('GitHub war beim letzten Versuch nicht erreichbar.')}</p>` : ''}` },
-		busy || !hand.length ? null : { key: 'hand', html: byHand(hand) },
+		busy || !hand.some((n) => WH.canAllow(n, 'update')) ? null : { key: 'allow', html: WH.allow(hand, 'update', _('Auf diesen Geräten ist der Update-Knopf noch nicht erlaubt.')) },
+		busy || hand.every((n) => WH.canAllow(n, 'update')) ? null : { key: 'hand', html: byHand(hand.filter((n) => !WH.canAllow(n, 'update'))) },
 		{ key: 'note', html: h`<p class="note">${_('Neue Versionen kommen von GitHub. Jedes Gerät prüft sie und kehrt zur alten zurück, falls die neue nicht startet. Namen, Tags und Passwort bleiben.')}</p>` }
 	] };
 };
