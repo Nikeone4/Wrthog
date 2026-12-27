@@ -21,7 +21,8 @@ Werbeblocker wie Adblock, AdBlock Fast und AdGuard Home, dazu banIP, SQM, DDNS
 und viele andere Dienste erkennt Wrthog selbst. Es zeigt, ob sie laufen, und
 kann sie pausieren. Einzelnen Geräten oder allen mit einem Tag gibst du eine
 Internet-Pause oder eine Schlafenszeit. Störungen aus dem Systemprotokoll
-erklärt Wrthog in einfachen Worten.
+erklärt Wrthog in einfachen Worten, auch wenn sich Sperrlisten nicht laden
+ließen.
 
 Ein Flugschreiber hält fest, welches Programm ein Gerät auslastet, erkennt
 einen Takt darin und sagt, was hilft. Dazu gibt es eine Netzprüfung und einen

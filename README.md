@@ -39,7 +39,8 @@ and German. ([Kurzfassung auf Deutsch](README.de.md))
 * **Internet breaks:** switch the internet off for a device or for everything
   with a tag, for half an hour or every night. The home network stays reachable
 * **Faults:** what the system log complains about, in plain words and with what
-  helps: a full memory, crashes, radar, a loose cable, a wrong Wi-Fi password
+  helps: a full memory, crashes, radar, a loose cable, a wrong Wi-Fi password,
+  blocklists that could not be loaded
 
 * **Diagnosis without SSH:** a flight recorder writes down which program keeps
   a device busy, finds a rhythm in it and says what helps. A network check for
