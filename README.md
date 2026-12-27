@@ -1,0 +1,117 @@
+<p align="center"><img src="docs/logo.svg" width="112" alt=""></p>
+<h1 align="center">Wrthog</h1>
+<p align="center">See and understand your OpenWrt network.<br>Say it like <i>warthog</i>, the animal with WRT in it.</p>
+<p align="center"><img src="docs/screens.png" alt="Overview, topology and a client on a phone, light and dark"></p>
+
+Clients, access points, roaming, channels, internet lines and traffic of all
+your OpenWrt devices, in one interface made with Material Design. It runs on
+the devices themselves: no controller, no cloud. The interface speaks English
+and German. ([Kurzfassung auf Deutsch](README.de.md))
+
+> **Status:** early version, not yet proven on real devices. It is tested
+> against OpenWrt's own rpcd, uhttpd, uci, ucode and umdns (23.05 to 25.12).
+> The answers of iwinfo, hostapd, usteer, DAWN and nlbwmon are simulated after
+> their source code, mwan3 is untested. Reports are very welcome.
+
+## What makes it fit
+
+Wrthog does not expect a certain setup. Every device tells what it offers
+(`ubus list` and the rights of the login), and every module turns itself on
+where it finds what it needs.
+
+| If this is there | you get |
+|---|---|
+| only LuCI's packages (OpenWrt 21.02 and newer) | clients, signal, channels, load, names |
+| no `iwinfo` | the same from `hostapd` alone |
+| `wrthogd` (part of Wrthog, 22.03 and newer) | 24 hours of history, discovery, one address for all devices, topology |
+| `usteer` or `DAWN` | how well every access point hears a client, access points without Wrthog |
+| `nlbwmon` | services per client |
+| `mwan3` | state of several internet lines |
+| `umdns`, `lldpd` | more ways to find devices |
+| a router of another make | everything but the readings of the internet line |
+
+## Install
+
+Sign in to your OpenWrt device over SSH and paste this line:
+
+    wget -O /tmp/wrthog.sh https://raw.githubusercontent.com/Nikeone4/Wrthog/package/install.sh && sh /tmp/wrthog.sh https://raw.githubusercontent.com/Nikeone4/Wrthog/package
+
+Further devices can get it from the first one, without internet access:
+
+    wget -O /tmp/wrthog.sh http://192.168.1.2/wrthog/install.sh && sh /tmp/wrthog.sh http://192.168.1.2/wrthog
+
+The script checks the device, tells what it will do and asks before it changes
+anything. Then open `http://<device>/wrthog/`. Use the same password on all
+devices, then one tap connects them.
+
+Remove it again with `sh /www/wrthog/install.sh remove`.
+
+## How it works
+
+    browser ── /ubus ── rpcd ── iwinfo, hostapd, usteer, netifd, ...   (first device)
+                          └──── wrthogd ── relay ── /ubus of the other devices
+
+* `files/www/wrthog/` is the interface: plain JavaScript without a build
+  step or framework, about 130 kB compressed. The browser does the work.
+* `files/usr/sbin/wrthogd` is an optional helper in ucode. It samples once a
+  minute into RAM (never to flash), finds other devices and passes requests on
+  to them. How much it remembers depends on the free memory.
+* `files/usr/share/rpcd/acl.d/` holds the rights. The login `wrthog` can
+  read and nothing else. Changing radio settings is a second group that the
+  installer only grants if you say so. Changes use the same rollback as LuCI.
+
+### Discovery
+
+Neighbours come from usteer, the default gateway, mDNS (`_wrthog._tcp`),
+LLDP, other Wrthog devices, addresses in `/etc/config/wrthog` and, on
+request, a search of the local network. A device has to answer
+`/wrthog/node.json` first. Then it shows up, and you connect it with one tap:
+Wrthog never sends your password to a device that you have not confirmed.
+
+## Write a module
+
+Put a file into `/www/wrthog/extra/` on the device you open. It is loaded
+automatically.
+
+```js
+WH.module({
+	id: 'leds', icon: 'lightbulb', title: () => 'LEDs', about: () => 'Which LEDs are there',
+	needs: ['luci.getLEDs'],            // alternatives, "object.method" or "prefix."
+	every: 12,                          // ask in every 12th round
+	ask: (node) => [['luci', 'getLEDs']],
+	read(node, [leds], { t, dt }) { node.leds = leds; },
+	settle(t) { }                       // after all devices have answered
+});
+
+WH.card({ page: 'home', id: 'leds', order: 70, when: () => true, html: () => WH.h`...` });
+```
+
+`WH.h` escapes everything that is put into it. Series go into
+`WH.net.store.set(key, value, t)` and are drawn by `WH.chart`. Pages without
+cards do not show up. A login needs rights for new ubus calls: add your own
+file in `/usr/share/rpcd/acl.d/` and its name to the login `wrthog` in
+`/etc/config/rpcd`.
+
+## Security
+
+* Use it inside your network. For access from outside use a VPN or a tunnel
+  with its own login in front. Never forward the port: LuCI is on it as well.
+* The password is separate from the root password and is sent like LuCI sends
+  it: unencrypted unless you use https.
+* The relay only talks to devices that were found and verified, only signs in
+  as `wrthog`, and never passes a request through a second relay.
+
+## Development
+
+    python3 tools/release.py          builds dist/ with checksums (branch "package")
+    python3 tools/screens.py          makes the pictures for this page
+    python3 tools/strings.py          compares the texts with the translations
+    bash test/up.sh start             four simulated devices (see the comments)
+    python3 test/ui.py                uses the interface like a person would
+
+Open `index.html?demo=voll`, `?demo=aps` or `?demo=solo` for an example
+network without any device.
+
+## License
+
+Apache-2.0, see `LICENSE` and `NOTICE`.

@@ -1,0 +1,14 @@
+Wrthog
+Copyright 2026 The Wrthog authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Wrthog contains:
+
+* Material Symbols by Google, Apache License 2.0
+  https://github.com/google/material-design-icons
+* Roboto, Copyright 2011 The Roboto Project Authors, SIL Open Font License 1.1
+  (see OFL.txt), https://github.com/googlefonts/roboto-classic
+* Colours calculated with material-color-utilities by Google, Apache License 2.0
+
+Wrthog is not affiliated with OpenWrt or Ubiquiti.

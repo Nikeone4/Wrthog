@@ -1,0 +1,25 @@
+{
+	"wrthog": {
+		"description": "Wrthog: watch the network",
+		"read": {
+			"ubus": {
+				"wrthog": [ "info", "nodes", "history", "links", "traffic", "relay" ],
+				"system": [ "board", "info" ],
+				"network.interface": [ "dump" ],
+				"network.device": [ "status" ],
+				"iwinfo": [ "devices", "info", "assoclist", "survey" ],
+				"hostapd.*": [ "get_clients", "get_status" ],
+				"usteer": [ "local_info", "remote_info", "remote_hosts", "get_clients", "connected_clients" ],
+				"dawn": [ "get_network", "get_hearing_map" ],
+				"mwan3": [ "status" ],
+				"luci-rpc": [ "getHostHints", "getDHCPLeases" ],
+				"session": [ "access", "destroy" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"wrthog": [ "label", "scan", "probe" ]
+			}
+		}
+	}
+}

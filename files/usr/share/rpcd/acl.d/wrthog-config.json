@@ -1,0 +1,19 @@
+{
+	"wrthog-config": {
+		"description": "Wrthog: change radio settings",
+		"read": {
+			"ubus": {
+				"network.wireless": [ "status" ],
+				"iwinfo": [ "freqlist", "txpowerlist" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"uci": [ "set", "delete", "revert", "apply", "confirm" ],
+				"hostapd.*": [ "del_client" ],
+				"system": [ "reboot" ]
+			},
+			"uci": [ "wireless" ]
+		}
+	}
+}

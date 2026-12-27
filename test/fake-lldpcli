@@ -1,0 +1,2 @@
+#!/bin/sh
+echo '{"lldp":[{"interface":[{"name":"lan1","via":"LLDP","chassis":[{"id":[{"type":"mac","value":"d8:ec:e5:00:02:01"}],"name":[{"value":"Router"}],"mgmt-ip":[{"value":"127.0.0.2"}]}],"port":[{"id":[{"type":"ifname","value":"eth0"}]}]}]}]}'
