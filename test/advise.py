@@ -11,7 +11,7 @@ with sync_playwright() as p:
     ids=g.evaluate("WH.advised().map(x=>x.id)");ok('Empfehlung zum Prüfen','look/idunten/phy0-ap0' in ids,ids)
     g.evaluate("WH.open('advice','look/idunten/phy0-ap0')");g.wait_for_timeout(300);t=T();ok('begründet, aber ohne voreilige Zahl','der Funkzeit' not in t and 'Geteilter Kanal' in t and '40 MHz' in t and 'stocken' in t,t)
     g.click('#sheet [data-do^="around|"]');g.wait_for_timeout(2500);t=T();ok('nach der Prüfung ein Kanal','Kanal: 6 → 1' in t and 'Breite: 40 MHz → 20 MHz' in t,t)
-    ok('eigener Access Point wird genannt','Auch AP-Oben' in t,t);ok('fremde Netze gezählt','3 fremde WLANs, das lauteste mit −55 dBm' in t,t)
+    ok('eigener Access Point wird genannt','Auch AP-Flur' in t,t);ok('fremde Netze gezählt','3 fremde WLANs, das lauteste mit −55 dBm' in t,t)
     g.evaluate("WH.open('around','idunten/phy0-ap0')");g.wait_for_timeout(300);t=T();ok('Namen bleiben Text','Nachbar <b>zwei</b>' in t and g.locator('#sheet .list b').count()==0,t[-300:]);ok('Netz ohne Namen','ohne Namen' in t)
     g.evaluate("WH.does.advised('radio/idunten/phy0-ap0')");g.wait_for_timeout(1500);t=T();ok('Werte vorausgewählt','Kanal: 6 → 1' in t and 'Breite: 40 MHz → 20 MHz' in t and g.locator('#sheet [data-do=applytune]').count()==1,t[:400])
     g.click('#sheet [data-do=applytune]')

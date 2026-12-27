@@ -25,7 +25,7 @@ with sync_playwright() as p:
     def act(js, n=None): g.evaluate(js); g.wait_for_timeout(600); n and shot(n)
 
     g.goto('http://127.0.0.1:8090/wrthog/?demo=voll'); g.wait_for_timeout(5500)
-    t = T(); ok('Karte Schutz', 'Schutz' in t and 'Domains gesperrt' in t and 'Adressen gesperrt' in t)
+    act("WH.does.go('traffic','filter')"); t = T(); ok('Karte Schutz', 'Schutz' in t and 'Domains gesperrt' in t and 'Adressen gesperrt' in t)
     act("[...document.querySelectorAll('#page h2')].find(x=>x.textContent.trim()==='Schutz').scrollIntoView()", 'p1')
     g.click('#page [data-do^="open|svc|"]'); shot('p2'); t = T('#sheet')
     ok('Blatt Adblock', '118.432' in t and '10 Minuten Pause' in t)
@@ -37,7 +37,7 @@ with sync_playwright() as p:
     f = g.evaluate("WH.findings().find(x=>/falschem WLAN/.test(x.title)).act.split('|')[2]")
     act(f"WH.open('fault',{f!r})", 'p4'); t = T('#sheet')
     ok('Störung erklärt', 'Was hilft' in t and '23' in t)
-    act("WH.close();WH.does.go('setup')"); ok('Dienste in den Einstellungen', 'Dienste' in T() and 'DDNS' in T())
+    act("WH.close();WH.does.go('setup','services')"); ok('Dienste im System', 'Dienste' in T() and 'DDNS' in T())
     act("[...document.querySelectorAll('#page h2')].find(x=>x.textContent.trim()==='Dienste').scrollIntoView()", 'p5')
     i = g.evaluate("[...WH.net.clients.values()].find(c=>c.online!==false&&WH.clientName(c)).id")
     act(f"WH.open('client',{i!r})"); t = T('#sheet'); ok('Teil Internet', '30 Minuten Pause' in t and 'Schlafenszeit' in t)
@@ -54,7 +54,7 @@ with sync_playwright() as p:
     for kind, want in (('aps', False), ('solo', False), ('voll', True)):
         g.goto('http://127.0.0.1:8090/wrthog/?demo=' + kind); g.wait_for_timeout(5500)
         if want: act("WH.net.nodes.forEach(n=>{if(n.svc)for(const k of ['adblock','banip'])delete n.svc.list[k]});WH.render()")
-        else: ok(kind + ': Karte Schutz fehlt', g.evaluate("![...document.querySelectorAll('#page h2')].some(x=>x.textContent.trim()==='Schutz')"))
+        else: ok(kind + ': Reiter Filter fehlt', g.evaluate("!WH.tabsOf('traffic').some(x=>x[0]==='filter')"))
         l = g.evaluate("WH.advised().map(x=>x.id).join()"); ok(kind + ': Werbeblocker ' + ('empfohlen' if want else 'nicht empfohlen') + ' (' + l + ')', ('adblock' in l) == want)
         if want: act("WH.open('advice',WH.advised().find(x=>x.id.includes('adblock')).id)", 'p9'); g.click('#sheet [data-do^="open|install|"]'); shot('p10'); ok('Installationszeile', 'luci-app-adblock' in T('#sheet'))
     ok('keine Fehler ' + str(err[:3]), not err); b.close()

@@ -38,7 +38,7 @@ const LINE = 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', line =
 const byHand = (l) => h`<div class="panel"><h3>${_('Einmal von Hand')}</h3><p>${_('{names}: Hier ist der Update-Knopf noch nicht erlaubt. Melde dich per SSH an, füge diese Zeile ein und sage bei der Frage nach Updates Ja.', { names: l.map((n) => n.label).join(', ') })}</p><code class="cmd" id="cmd-up">${line()}</code><div class="btns">${WH.button(_('Kopieren'), { act: 'copy|cmd-up', icon: 'content_copy' })}</div></div>`;
 
 WH.card({
-	page: 'setup', id: 'updates', order: 15,
+	page: 'setup', tab: 'updates', id: 'updates', order: 15,
 	when: () => nodes().length > 0,
 	html() {
 		const v = newest(), o = old(), l = nodes(), checked = Math.max(0, ...l.map((n) => (n.rel && n.rel.checked) || 0)), at = net.entry.offset || 0;

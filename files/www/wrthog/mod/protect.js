@@ -67,19 +67,34 @@ const row = (e, where) => { const [tone, word] = state(e); return WH.row({ icon:
 
 // ---------------------------------------------------------------- services
 
-// first what protects, then who has a break
-WH.card({
-	page: 'home', id: 'protect', order: 34,
-	when: () => WH.isLive() && (every('block').some((e) => inUse(e.x)) || every('guard').some((e) => inUse(e.x)) || pausedNow().length > 0),
-	html() {
-		const l = every('block').concat(every('guard')).filter((e) => inUse(e.x)), p = pausedNow();
+const guards = () => ['block', 'guard', 'dns'].flatMap((g) => every(g)).filter((e) => inUse(e.x));
 
-		return h`${WH.head(_('Schutz'))}${WH.list(l.map((e) => row(e, nodes().length > 1)).concat(p.length ? [WH.row({ icon: 'schedule', tone: 'warn', title: p.length === 1 ? _('1 Gerät ohne Internet') : _('{n} Geräte ohne Internet', { n: p.length }), sub: p.slice(0, 4).map(nameOf).join(', '), wrap: true, more: true, act: 'open|breaks' })] : []))}`;
-	}
+WH.card({
+	page: 'traffic', tab: 'filter', id: 'protect', order: 10, wide: true,
+	when: () => guards().length > 0,
+	html: () => h`${WH.head(_('Schutz'))}${WH.list(guards().map((e) => row(e, nodes().length > 1)))}`
+});
+
+const blocked = () => every('block').filter((e) => inUse(e.x) && e.x.blocked).reduce((a, e) => a + e.x.blocked, 0);
+
+WH.tile({ id: 'blocked', order: 30, icon: 'shield', when: () => blocked() > 0, value: () => num(blocked()), text: () => _('Domains gesperrt'), act: () => 'go|traffic|filter' });
+
+// nobody should have to wonder why a device has no internet
+WH.card({
+	page: 'home', id: 'paused', order: 34,
+	when: () => WH.isLive() && pausedNow().length > 0,
+	html: () => { const p = pausedNow(); return WH.list([WH.row({ icon: 'schedule', tone: 'warn', title: p.length === 1 ? _('1 Gerät ohne Internet') : _('{n} Geräte ohne Internet', { n: p.length }), sub: p.slice(0, 4).map(nameOf).join(', '), wrap: true, more: true, act: 'go|traffic|rules' })]); }
+});
+
+// who has a break or a bedtime, all in one place
+WH.card({
+	page: 'traffic', tab: 'rules', id: 'breaks', order: 10, wide: true,
+	when: () => !!gate(),
+	html: () => h`${WH.head(_('Internet-Pausen und Schlafenszeiten'))}${WH.list(Object.keys(gate().svc.access.list).map(deviceRow), _('Gerade hat kein Gerät eine Pause.'))}<p class="note">${_('Neue Pausen und Schlafenszeiten legst du beim Gerät an, oder für alle mit einem eigenen Tag.')}</p>`
 });
 
 WH.card({
-	page: 'setup', id: 'services', order: 25,
+	page: 'setup', tab: 'services', id: 'services', order: 25,
 	when: () => every().length > 0,
 	html: () => h`${WH.head(_('Dienste'))}${nodes().filter((n) => every().some((e) => e.n === n)).map((n) => h`${nodes().length > 1 ? h`<h3 class="sub">${n.label}</h3>` : ''}${WH.list(every().filter((e) => e.n === n).sort((a, b) => (inUse(b.x) ? 1 : 0) - (inUse(a.x) ? 1 : 0) || S[a.k][0].localeCompare(S[b.k][0])).map((e) => row(e)))}`)}`
 });

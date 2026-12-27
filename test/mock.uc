@@ -6,8 +6,8 @@ uloop.init();
 let c = ubus.connect();
 
 const nodes = {
-	oben:   { ip: '127.0.0.8',  host: 'AP-Oben',  model: 'Zyxel WSM20', ver: '25.12.6', mac: 'd8:ec:e5:00:08:', r: { 'phy0-ap0': [ 2412, 1, 'HE20', 17 ], 'phy1-ap0': [ 5180, 36, 'HE80', 23 ] } },
-	unten:  { ip: '127.0.0.9',  host: 'AP-Unten', model: 'Zyxel WSM20', ver: '25.12.6', mac: 'd8:ec:e5:00:09:', r: { 'phy0-ap0': [ 2437, 6, 'HE40', 20 ], 'phy1-ap0': [ 5500, 100, 'HE80', 24 ] } },
+	oben:   { ip: '127.0.0.8',  host: 'AP-Flur',  model: 'Zyxel WSM20', ver: '25.12.6', mac: 'd8:ec:e5:00:08:', r: { 'phy0-ap0': [ 2412, 1, 'HE20', 17 ], 'phy1-ap0': [ 5180, 36, 'HE80', 23 ] } },
+	unten:  { ip: '127.0.0.9',  host: 'AP-Wohnen', model: 'Zyxel WSM20', ver: '25.12.6', mac: 'd8:ec:e5:00:09:', r: { 'phy0-ap0': [ 2437, 6, 'HE40', 20 ], 'phy1-ap0': [ 5500, 100, 'HE80', 24 ] } },
 	garten: { ip: '127.0.0.10', host: 'Garten',   model: 'TP-Link EAP225-Outdoor', ver: '23.05.6', mac: 'd8:ec:e5:00:10:', r: { 'phy0-ap0': [ 2462, 11, 'HT20', 14 ], 'phy1-ap0': [ 5500, 100, 'VHT80', 24 ] } },
 	router: { ip: '127.0.0.2',  host: 'Router',   model: 'QEMU Standard PC', ver: '25.12.6', mac: 'd8:ec:e5:00:02:', r: {} }
 };

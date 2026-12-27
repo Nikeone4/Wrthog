@@ -17,7 +17,7 @@ with sync_playwright() as p:
     g.reload(); g.wait_for_timeout(5000)
     ok('bleibt angemeldet', not g.is_visible('#gate')); ok('andere warten noch', N().get('idunten') == 'found', N())
     g.click('[data-do=adopt]'); g.wait_for_timeout(700); g.screenshot(path='/tmp/s/r1.png')
-    t = g.inner_text('#sheet').replace('\xa0', ' '); ok('fragt genau einmal und nennt die Geräte', 'AP-Unten' in t or '127.0.0.9' in t, t[:200]); ok('behauptet kein anderes Passwort', 'anderes Passwort' not in t)
+    t = g.inner_text('#sheet').replace('\xa0', ' '); ok('fragt genau einmal und nennt die Geräte', 'AP-Wohnen' in t or '127.0.0.9' in t, t[:200]); ok('behauptet kein anderes Passwort', 'anderes Passwort' not in t)
     g.fill('#all-password', 'ganz falsch!!'); g.click('#sheet [data-do^="signall"]'); g.wait_for_timeout(1500); ok('falsches Passwort abgelehnt', 'stimmt nicht' in g.inner_text('#snack') and not all_ok())
     g.fill('#all-password', PW); g.click('#sheet [data-do^="signall"]'); g.wait_for_timeout(5000); ok('einmal eingegeben, alle verbunden', all_ok(), N())
     g.reload(); g.wait_for_timeout(6000); ok('nach dem nächsten Laden alle da', all_ok(), N())

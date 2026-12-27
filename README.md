@@ -1,11 +1,11 @@
 <p align="center"><img src="docs/logo.svg" width="112" alt=""></p>
 <h1 align="center">Wrthog</h1>
 <p align="center">See and understand your OpenWrt network.<br>Say it like <i>warthog</i>, the animal with WRT in it.</p>
-<p align="center"><img src="docs/screens.png" alt="Overview, topology and a client on a phone, light and dark"></p>
+<p align="center"><img src="docs/screens.png" alt="Overview, devices, network map and traffic on a phone, light and dark"></p>
 
 Clients, access points, roaming, channels, internet lines and traffic of all
-your OpenWrt devices, in one interface made with Material Design. It runs on
-the devices themselves: no controller, no cloud. The interface speaks English
+your OpenWrt devices, in one interface that feels like an app on your phone. It
+runs on the devices themselves: no controller, no cloud. The interface speaks English
 and German. ([Kurzfassung auf Deutsch](README.de.md))
 
 **[Try it with an example network](https://nikeone4.github.io/Wrthog/)**, nothing to install.
@@ -16,6 +16,26 @@ and German. ([Kurzfassung auf Deutsch](README.de.md))
 > DAWN, nlbwmon, lldpd and netifyd. mwan3 and VLANs on real switches are untested.
 > Reports are very welcome.
 
+## How it is arranged
+
+Five sections and never more than three levels: section, tab, detail. What you
+can change is where you see it, there is no separate settings menu.
+
+| Section | Tabs |
+|---|---|
+| Overview | the internet line, what there is to do, your devices |
+| Devices | Clients, Infrastructure |
+| Wi-Fi | Networks, Channels, Roaming |
+| Network | Map, Networks and VLANs, Internet |
+| Traffic | Usage, Rules, Filters |
+| System (at the top on a phone) | Access, Updates, Services, Diagnosis |
+
+A tab shows up as soon as there is something in it, and stays from then on. New
+values wait while your finger is down, and a short hiccup of the connection does
+not throw you off the page. The search finds devices as
+well as settings: type "channel" or "VLAN" and it takes you there. Light or dark
+follows your device. If it asks for less transparency, the bars are opaque.
+
 ## What you see
 
 * **Clients:** how good the connection is and why it is slow, roaming, signal
@@ -24,6 +44,7 @@ and German. ([Kurzfassung auf Deutsch](README.de.md))
   address, its name and what it announces over mDNS
 * **Tags:** phones, cameras, smart home and so on by themselves, plus your
   own. Search and filter by them, see the traffic per tag
+* **Wi-Fi networks:** every SSID with its bands, network and clients
 * **Networks and VLANs:** which SSID leads into which network, tagged and
   untagged ports, and a warning when a VLAN ends on the way
 * **Access points:** load, ports, channels, airtime and what to improve
@@ -210,15 +231,16 @@ WH.module({
 	settle(t) { }                       // after all devices have answered
 });
 
-WH.card({ page: 'home', id: 'leds', order: 70, when: () => true, html: () => WH.h`...` });
+WH.card({ page: 'devices', tab: 'infra', id: 'leds', order: 70, when: () => true, html: () => WH.h`...` });
 
 WH.advice.push((i) => [{ id: 'leds', icon: 'lightbulb', title: 'Switch the LEDs off', text: 'They are on all night',
 	why: [{ tone: 'warn', title: 'LEDs', text: '3 are on' }], effect: 'A dark bedroom' }]);
 ```
 
 `WH.h` escapes everything that is put into it. Series go into
-`WH.net.store.set(key, value, t)` and are drawn by `WH.chart`. Pages without
-cards do not show up. A login needs rights for new ubus calls: add your own
+`WH.net.store.set(key, value, t)` and are drawn by `WH.chart`. Pages and
+tabs without cards do not show up, and a card without `tab` goes to the first
+one. `WH.tile` adds a square to the overview, which shows the first four. A login needs rights for new ubus calls: add your own
 file in `/usr/share/rpcd/acl.d/` and its name to the login `wrthog` in
 `/etc/config/rpcd`.
 

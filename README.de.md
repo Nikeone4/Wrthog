@@ -7,6 +7,21 @@ Geräten selbst, ohne Controller und ohne Cloud.
 **[Mit einem Beispielnetz ausprobieren](https://nikeone4.github.io/Wrthog/)**,
 ganz ohne Installation.
 
+Die Oberfläche fühlt sich an wie eine App auf dem Handy. Es gibt fünf Bereiche
+und nie mehr als drei Ebenen: Bereich, Reiter, Detail.
+
+* **Übersicht:** Internetleitung, was zu tun ist, deine Geräte
+* **Geräte:** Clients, Infrastruktur
+* **WLAN:** Funknetze, Kanäle, Roaming
+* **Netzwerk:** Plan, Netze und VLANs, Internet
+* **Verkehr:** Nutzung, Regeln, Filter
+* **System** (am Handy oben rechts): Zugang, Updates, Dienste, Diagnose
+
+Neue Werte warten, solange ein Finger aufliegt, und ein kurzer Aussetzer der
+Verbindung wirft dich nicht von der Seite.
+
+Die Suche findet Geräte und Einstellungen: „Kanal“ oder „VLAN“ eintippen genügt.
+
 Wrthog erkennt Hersteller und Art der Geräte, vergibt passende Tags und nimmt
 deine eigenen dazu. Es zeigt, welches WLAN in welches Netz und VLAN führt, und
 warnt, wenn ein VLAN unterwegs endet.
@@ -58,7 +73,7 @@ Dieselbe Zeile noch einmal ausführen. Namen, Tags und Passwort bleiben
 erhalten.
 
 Oder sag Ja, wenn das Skript nach Updates per Knopf fragt. Dann aktualisiert
-ein Knopf in den Einstellungen alle Geräte nacheinander. Jedes sieht einmal am
+ein Knopf unter System, Updates alle Geräte nacheinander. Jedes sieht einmal am
 Tag auf GitHub nach, installiert aber nur auf Knopfdruck. Startet die neue
 Version nicht, kehrt das Gerät von selbst zur alten zurück.
 

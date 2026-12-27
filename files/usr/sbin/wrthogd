@@ -20,7 +20,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.7.1';
+const VERSION = '0.7.2';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;

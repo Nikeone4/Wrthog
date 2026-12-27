@@ -16,7 +16,7 @@ const rnd = (a, b) => { let x = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 6
 const wave = (a, t) => { const i = Math.floor(t), f = t - i, s = f * f * (3 - 2 * f); return rnd(a, i) * (1 - s) + rnd(a, i + 1) * s; };
 
 // names of the example devices for everybody who does not read German
-const EN = { 'AP-Oben': 'AP-Upstairs', 'AP-Unten': 'AP-Downstairs', Garten: 'Garden', Keller: 'Basement', 'x86/64 (virtuelle Maschine)': 'x86/64 (virtual machine)', 'Anbieter-Router': 'ISP-Router', Glasfaser: 'Fibre', '5G-Ersatz': '5G backup', Zuhause: 'Home', 'Annas-iPhone': 'iPhone-Anna', 'Schul-Laptop': 'School-Laptop', 'Sonos-Wohnzimmer': 'Sonos-Livingroom', 'Sonos-Kueche': 'Sonos-Kitchen', Trockner: 'Dryer', Waschmaschine: 'Washer', 'Drucker-HP': 'HP-Printer', 'Kamera-Einfahrt': 'Camera-Driveway', 'Kamera-Garten': 'Camera-Garden', Saugroboter: 'Vacuum', 'Shelly-Heizraum': 'Shelly-Boiler', 'Shelly-Flur': 'Shelly-Hallway', 'WLED-Regal': 'WLED-Shelf', Wechselrichter: 'Solar-Inverter', 'ESP-Gewaechshaus': 'ESP-Greenhouse', 'Thermostat-Bad': 'Thermostat-Bath', Fernseher: 'TV', 'Zuhause-IoT': 'Home-IoT', 'Gäste': 'Guests', gast: 'guest', 'Lisas-Handy': 'Phone-Lisa', Kinder: 'Kids', Arbeit: 'Work', 'Fernseher Wohnzimmer': 'Living room TV' };
+const EN = { 'AP-Flur': 'AP-Hallway', 'AP-Wohnen': 'AP-Living', Garten: 'Garden', Keller: 'Basement', 'x86/64 (virtuelle Maschine)': 'x86/64 (virtual machine)', 'Anbieter-Router': 'ISP-Router', Glasfaser: 'Fibre', '5G-Ersatz': '5G backup', Zuhause: 'Home', 'Annas-iPhone': 'iPhone-Anna', 'Schul-Laptop': 'School-Laptop', 'Sonos-Wohnzimmer': 'Sonos-Livingroom', 'Sonos-Kueche': 'Sonos-Kitchen', Trockner: 'Dryer', Waschmaschine: 'Washer', 'Drucker-HP': 'HP-Printer', 'Kamera-Einfahrt': 'Camera-Driveway', 'Kamera-Garten': 'Camera-Garden', Saugroboter: 'Vacuum', 'Shelly-Heizraum': 'Shelly-Boiler', 'Shelly-Flur': 'Shelly-Hallway', 'WLED-Regal': 'WLED-Shelf', Wechselrichter: 'Solar-Inverter', 'ESP-Gewaechshaus': 'ESP-Greenhouse', 'Thermostat-Bad': 'Thermostat-Bath', Fernseher: 'TV', 'Zuhause-IoT': 'Home-IoT', 'Gäste': 'Guests', gast: 'guest', 'Lisas-Handy': 'Phone-Lisa', Kinder: 'Kids', Arbeit: 'Work', 'Fernseher Wohnzimmer': 'Living room TV' };
 const named = (s) => (WH.code !== 'de' && EN[s]) || s;
 
 // ------------------------------------------------------------------- places
@@ -28,8 +28,8 @@ const MACS = 'd8:ec:e5:00:0', dev = (key, n, host, model, version, radios, ports
 
 const ALL = [
 	dev('router', 1, 'Router', 'x86/64 (virtuelle Maschine)', '25.12.6', {}, { wan: 2500, lan1: 1000, lan2: 1000, lan3: 1000, lan4: 0 }, { router: true, load: 4, ram: 21 }),
-	dev('oben', 2, 'AP-Oben', 'Zyxel WSM20', '25.12.6', { 'phy0-ap0': [2, 1, 20, 'HE20', 17], 'phy1-ap0': [5, 36, 80, 'HE80', 23] }, { wan: 1000, lan1: 0, lan2: 1000, lan3: 0 }, { col: 0, load: 9, ram: 37 }),
-	dev('unten', 3, 'AP-Unten', 'Zyxel WSM20', '25.12.6', { 'phy0-ap0': [2, 11, 40, 'HE40', 20], 'phy1-ap0': [5, 100, 80, 'HE80', 24] }, { wan: 1000, lan1: 1000, lan2: 100, lan3: 0 }, { col: 1, load: 14, ram: 39 }),
+	dev('oben', 2, 'AP-Flur', 'Zyxel WSM20', '25.12.6', { 'phy0-ap0': [2, 1, 20, 'HE20', 17], 'phy1-ap0': [5, 36, 80, 'HE80', 23] }, { wan: 1000, lan1: 0, lan2: 1000, lan3: 0 }, { col: 0, load: 9, ram: 37 }),
+	dev('unten', 3, 'AP-Wohnen', 'Zyxel WSM20', '25.12.6', { 'phy0-ap0': [2, 11, 40, 'HE40', 20], 'phy1-ap0': [5, 100, 80, 'HE80', 24] }, { wan: 1000, lan1: 1000, lan2: 100, lan3: 0 }, { col: 1, load: 14, ram: 39 }),
 	dev('garten', 4, 'Garten', 'TP-Link EAP225-Outdoor', '24.10.4', { 'phy0-ap0': [2, 6, 20, 'HT20', 14], 'phy1-ap0': [5, 100, 80, 'VHT80', 24] }, { lan1: 0 }, { col: 2, load: 38, ram: 52, uplink: 'unten' }),
 	dev('keller', 5, 'Keller', 'Cudy WR3000', '25.12.6', { 'phy0-ap0': [2, 6, 20, 'HE20', 17], 'phy1-ap0': [5, 48, 80, 'HE80', 23] }, {}, { col: 3, silent: true })
 ];
@@ -349,8 +349,8 @@ const A = {
 	'wrthog.trace': (d) => {
 		const t = Math.floor(Date.now() / 1000), beat = d.router && K === 'voll', ev = [], cpu = [], noise = (d.key || 'x').charCodeAt(0);
 
-		// the router of the example has a job that comes back every 42 minutes
-		if (beat) for (let k = 14; k > 0; k--) { const a = t - 900 - (k - 1) * 2520 - (k * 37 % 50); ev.push({ at: a, end: a + 180 + k % 3 * 60, peak: 96 + k % 5, load: 1.4, part: { user: 71, sys: 18, net: 4, io: 1, host: 2 }, stuck: [], by: [{ n: 'adblock.sh', p: 74 }, { n: 'dnsmasq', p: 9 }, { n: 'netifyd', p: 5 }, { n: 'wrthogd', p: 1 }] }); }
+		// the router of the example has a job that comes back every 35 minutes
+		if (beat) for (let k = 14; k > 0; k--) { const a = t - 900 - (k - 1) * 2100 - (k * 37 % 50); ev.push({ at: a, end: a + 180 + k % 3 * 60, peak: 96 + k % 5, load: 1.4, part: { user: 71, sys: 18, net: 4, io: 1, host: 2 }, stuck: [], by: [{ n: 'adblock.sh', p: 74 }, { n: 'dnsmasq', p: 9 }, { n: 'netifyd', p: 5 }, { n: 'wrthogd', p: 1 }] }); }
 		for (let k = 600; k > 0; k--) { const s = t - k * 60; cpu.push(ev.some((e) => e.at < s && e.end >= s) ? 97 : 4 + (k * 7 + noise) % 9); }
 		return { now: t, t, since: t - 86400, cpus: d.router ? 1 : 4, cpu, ev, top: (beat ? [['adblock.sh', 4100], ['dnsmasq', 1300], ['netifyd', 1150], ['ksoftirqd', 420], ['wrthogd', 95]] : [['hostapd', 600], ['kworker', 380], ['ksoftirqd', 240], ['wrthogd', 130]]).map(([n, s]) => ({ n, s })) };
 	},

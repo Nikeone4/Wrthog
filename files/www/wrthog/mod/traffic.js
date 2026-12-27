@@ -71,11 +71,11 @@ function volumes() {
 }
 
 WH.special.hours = (el) => {
-	const w = el.clientWidth, H = 150, v = volumes(), n = Math.max(1, Math.ceil(WH.view.range)), last = Math.floor(v.t1 / 3600e3), max = Math.max(1, ...Array.from(v.hours.values(), (x) => x[0] + x[1])), step = (w - 50) / n, bar = Math.min(28, step - 2), Y = (x) => x / max * (H - 34);
+	const w = el.clientWidth, H = 150, v = volumes(), n = Math.max(1, Math.ceil(WH.view.range)), last = Math.floor(v.t1 / 3600e3), max = Math.max(1, ...Array.from(v.hours.values(), (x) => x[0] + x[1])), step = (w - 60) / n, bar = Math.min(28, step - 2), Y = (x) => x / max * (H - 34);
 	let g = '';
 
 	if (!w) return;
-	for (const f of [0, 0.5, 1]) g += `<line class="grid" x1="0" x2="${w - 50}" y1="${H - 20 - Y(max * f)}" y2="${H - 20 - Y(max * f)}"/><text x="${w - 44}" y="${H - 16 - Y(max * f)}">${f ? WH.esc(WH.volume(max * f)) : '0'}</text>`;
+	for (const f of [0, 0.5, 1]) g += `<line class="grid" x1="0" x2="${w - 60}" y1="${H - 20 - Y(max * f)}" y2="${H - 20 - Y(max * f)}"/><text x="${w - 54}" y="${H - 16 - Y(max * f)}">${f ? WH.esc(WH.volume(max * f)) : '0'}</text>`;
 	for (let k = 0; k < n; k++) {
 		const hour = last - n + 1 + k, x = hour && v.hours.get(hour), px = k * step + (step - bar) / 2, at = new Date(hour * 3600e3).getHours();
 

@@ -17,11 +17,11 @@ with sync_playwright() as p:
     if mode=='alle': g.check('#stay')
     g.click('#gate button');g.wait_for_timeout(5000);s=N();print(s)
     if mode!='ohne':
-        ok('neue Geräte warten auf ein Ja',s.get('AP-Unten',s.get('127.0.0.9'))=='found' and 'bereit zum Verbinden' in T(),s)
+        ok('neue Geräte warten auf ein Ja',s.get('AP-Wohnen',s.get('127.0.0.9'))=='found' and 'bereit zum Verbinden' in T(),s)
         ok('vorher keine Anmeldung dort',subprocess.run("grep -c . /tmp/nw/unten/uhttpd.log",shell=True,capture_output=True,text=True).stdout.strip()=='0')
         g.click('[data-do=adopt]');g.wait_for_timeout(6000);s=N();print(s)
     if mode=='alle':
-        ok('alle Geräte mit einem Tipp verbunden',[s.get(k) for k in('AP-Oben','AP-Unten','Garten','Router')]==['ok']*4);ok('Gerät ohne Wrthog erkannt',s.get('127.0.0.11')=='seen')
+        ok('alle Geräte mit einem Tipp verbunden',[s.get(k) for k in('AP-Flur','AP-Wohnen','Garten','Router')]==['ok']*4);ok('Gerät ohne Wrthog erkannt',s.get('127.0.0.11')=='seen')
         ok('Module passen sich an',g.evaluate("Array.from(WH.net.nodes.values()).filter(n=>n.online).map(n=>n.label+':'+n.active.map(m=>m.id).join(',')).sort().join(' ')"),g.evaluate("Array.from(WH.net.nodes.values()).filter(n=>n.online).map(n=>n.label+':'+n.active.map(m=>m.id).join(',')).join(' ')"))
         t=T();ok('Internet-Karte vom Router','Internet läuft' in t)
         g.reload();g.wait_for_timeout(7000);ok('bleibt angemeldet und verbindet bestätigte Geräte von selbst',not g.is_visible('#gate') and N().get('Garten')=='ok',N())
@@ -36,8 +36,8 @@ with sync_playwright() as p:
     if mode=='anderes':
         ok('anderes Passwort wird erkannt','login' in s.values(),s);ok('Hinweis auf der ersten Seite','Passwort nötig' in T());g.click('[data-do="open|node|idunten"]');g.wait_for_timeout(500);g.screenshot(path='/tmp/s/anderes.png')
         g.fill('#node-password','ganz falsch!!');g.click('[data-do="signin|idunten"]');g.wait_for_timeout(900);ok('falsch abgelehnt','stimmt nicht' in g.inner_text('#snack'))
-        g.fill('#node-password','anderes-Passwort');g.click('[data-do="signin|idunten"]');g.wait_for_timeout(2500);ok('dann verbunden',N().get('AP-Unten')=='ok',N())
+        g.fill('#node-password','anderes-Passwort');g.click('[data-do="signin|idunten"]');g.wait_for_timeout(2500);ok('dann verbunden',N().get('AP-Wohnen')=='ok',N())
     if mode=='ohne':
-        ok('nur das erste Gerät, trotzdem nutzbar',s.get('AP-Oben')=='ok' and 'Geräte im WLAN' in T(),T()[:90].replace('\n',' '));ok('andere über usteer erkannt',len([k for k in s if s[k]=='seen'])>=3,s)
+        ok('nur das erste Gerät, trotzdem nutzbar',s.get('AP-Flur')=='ok' and 'Geräte im WLAN' in T(),T()[:90].replace('\n',' '));ok('andere über usteer erkannt',len([k for k in s if s[k]=='seen'])>=3,s)
         g.click('#nav [data-do="go|devices"]');g.wait_for_timeout(400);ok('Geräte anderer Access Points sichtbar','Sonos' in T() or '127.0.0.9' in T(),T()[-200:].replace('\n',' '));g.screenshot(path='/tmp/s/ohne.png');g.click('#gear');g.wait_for_timeout(400);ok('Suche ausgeschaltet',g.is_disabled('[data-do=scan]'))
     ok('keine Skriptfehler',not g.err,g.err[:2]);print(n,'Prüfungen,',len(bad),'Fehler',bad);b.close()

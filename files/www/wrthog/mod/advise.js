@@ -198,15 +198,14 @@ WH.advised = (all) => {
 
 const row = (x) => WH.row({ icon: x.icon, tone: 'primary', title: x.title, sub: x.text, wrap: true, more: true, act: 'open|advice|' + x.id });
 
-WH.card({
-	page: 'home', id: 'advice', order: 32,
-	when: () => WH.isLive() && (WH.advised().length > 0 || results().length > 0),
-	html() {
-		const l = WH.advised(), r = results();
+// for the list on the first page
+WH.better = () => {
+	if (!WH.isLive()) return { rows: [] };
 
-		return h`${WH.head(_('Empfehlungen'), l.length > 3 ? WH.button(_('Alle {n}', { n: l.length }), { act: 'open|advices', kind: 'text' }) : '')}${WH.list(r.map(resultRow).concat(l.slice(0, 3).map(row)))}`;
-	}
-});
+	const l = WH.advised();
+
+	return { rows: results().map(resultRow).concat(l.slice(0, 3).map(row)), button: l.length > 3 ? WH.button(_('Alle {n} Empfehlungen', { n: l.length }), { act: 'open|advices', kind: 'text' }) : '' };
+};
 
 WH.sheets.advices = () => {
 	const l = WH.advised(), away = WH.advised(true).length - l.length;

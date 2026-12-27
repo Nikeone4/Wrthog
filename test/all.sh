@@ -7,6 +7,7 @@ python3 tools/release.py || exit 1
 for v in 22.03 23.05 24.10 25.12; do u=${HOST_BUILDS:-/opt/openwrt-host}/uc-$v; $u/bin/ucode -L "$u/lib/ucode/*.so" -c -o /dev/null files/usr/sbin/wrthogd || echo "FEHLER wrthogd unter $v"; done
 rm -f /usr/share/rpcd/acl.d/wrthog*.json; cp files/usr/share/rpcd/acl.d/*.json /usr/share/rpcd/acl.d/
 bash test/up.sh start; python3 test/ui.py 2>&1 | Q | grep "FEHLER\|Prüfungen"; python3 test/live.py alle 2>&1 | Q | grep "FEHLER\|Prüfungen"
+python3 test/tabs.py 2>&1 | Q | grep "FEHLER\|Prüfungen"
 python3 -m http.server 8090 -d files/www >/dev/null 2>&1 & WWW=$!; sleep 1; python3 test/protect.py 2>&1 | Q | grep "FEHLER\| Fehler$"; python3 test/update.py 2>&1 | Q | grep "FEHLER\| Fehler$"; python3 test/diagnose.py 2>&1 | Q | grep "FEHLER\| Fehler$"; kill $WWW
 INHALT=1 bash test/up.sh start; sleep 4; python3 test/content.py 2>&1 | grep "FEHLER\|Inhalte:"
 ANDERES=1 bash test/up.sh start; python3 test/live.py anderes 2>&1 | Q | grep "FEHLER\|Prüfungen"
