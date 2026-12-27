@@ -80,7 +80,7 @@ printf "config dnsmasq\n\nconfig host\n\toption name 'nas'\n\toption mac '00:11:
 printf "config wrthog 'main'\n" > /etc/config/wrthog
 $H/ow/sbin/ubusd -s /var/run/ubus/ubus.sock & echo \$! >> $D/pids; sleep .3
 $U/bin/ucode -L '$U/lib/ucode/*.so' $D/mock.uc & echo \$! >> $D/pids; sleep .3
-mkdir -p /usr/share/rpcd/acl.d $D/www; cp $PWD/files/usr/share/rpcd/acl.d/*.json /usr/share/rpcd/acl.d/; echo '{ "unauthenticated": { "description": "x", "read": { "ubus": { "session": [ "access", "login" ] } } } }' > /usr/share/rpcd/acl.d/unauthenticated.json; cp -r $PWD/files/www/wrthog $D/www/; echo '{"app":"wrthog","api":1,"version":"0.7.4","id":"idrouter"}' > $D/www/wrthog/node.json
+mkdir -p /usr/share/rpcd/acl.d $D/www; cp $PWD/files/usr/share/rpcd/acl.d/*.json /usr/share/rpcd/acl.d/; echo '{ "unauthenticated": { "description": "x", "read": { "ubus": { "session": [ "access", "login" ] } } } }' > /usr/share/rpcd/acl.d/unauthenticated.json; cp -r $PWD/files/www/wrthog $D/www/; echo '{"app":"wrthog","api":1,"version":"0.7.5","id":"idrouter"}' > $D/www/wrthog/node.json
 printf "config login 'wrthog'\n\toption username 'wrthog'\n\toption password '%s'\n\tlist read 'wrthog'\n\tlist write 'wrthog'\n\tlist write 'wrthog-firewall'\n" '\$1\$\$9kIM2qTVaYwsKkf7lMAYR1' > /etc/config/rpcd
 $H/ow/sbin/rpcd -s /var/run/ubus/ubus.sock & echo \$! >> $D/pids
 $H/ow/bin/uhttpd -f -h $D/www -p 192.168.1.1:8000 -k 20 -u /ubus -U /var/run/ubus/ubus.sock & echo \$! >> $D/pids

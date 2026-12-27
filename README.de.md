@@ -66,8 +66,7 @@ trennen, denn ihr Verkehr läuft nicht über den Router.
 Unter Filter steht, was die Firewall in 24 Stunden abgewiesen hat, von außen und
 zwischen deinen Netzen. Von außen ist das fast immer Rauschen und kein Angriff.
 
-Als Nächstes kommen: einzelne Geräte zentral aktualisieren, nicht nur alle auf
-einmal. Dann Sicherung und Meldungen, etwa an Home Assistant. Danach
+Als Nächstes kommen: Sicherung und Meldungen, etwa an Home Assistant. Danach
 WLANs und VLANs zentral anlegen, mit Gästenetz, dazu DHCP und DNS auf dem
 Router. Wrthog prüft dann selbst, ob ein VLAN auf jedem Gerät ankommt, und
 sagt, wo es hängt. Dann das völlige Sperren einzelner Geräte oder Dienste und

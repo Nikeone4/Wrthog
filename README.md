@@ -74,7 +74,7 @@ follows your device. If it asks for less transparency, the bars are opaque.
 * **Diagnosis without SSH:** a flight recorder writes down which program keeps
   a device busy, finds a rhythm in it and says what helps. A network check for
   line, DNS and ad blocker, and a report without names or addresses to pass on
-* **Updates:** one button for all devices, with a way back
+* **Updates:** one button for all devices, or for a single one, with a way back
 * **Profiles:** every device gets what suits its job and its memory, and says
   why something is not possible there
 
@@ -156,7 +156,7 @@ devices, then one tap connects them.
 To update, run the same line again. Names, tags and the password stay.
 
 Or say yes when the installer asks about updates. Then one button in the
-settings updates all devices, one after the other. Each device looks at this
+settings updates all devices, one after the other, or only the one you choose. Each device looks at this
 repository once a day, but only installs when you press the button. It verifies
 the checksums, keeps a copy of the old version and returns to it if the new one
 does not start. If one device fails, the others are left alone. Anybody who has
@@ -279,20 +279,19 @@ The way netifyd counts was learned from the notes of
 
 ## What comes next
 
-1. Update single devices from one place, not only all of them at once
-2. Backup and messages: save and restore the settings of all devices, and a
+1. Backup and messages: save and restore the settings of all devices, and a
    webhook, for example to Home Assistant, when something fails or a new
    device shows up
-3. WLANs and VLANs in one place: create, assign ports, a guest network with a
+2. WLANs and VLANs in one place: create, assign ports, a guest network with a
    QR code, one password per network on the same SSID, single clients into a
    network. Wrthog then checks by itself whether a VLAN reaches every device
    and says where it gets stuck. DHCP and DNS on the router: ranges, fixed
    addresses, own names
-4. Block a device completely, or single services
-5. Protection against attacks: blocklists through banIP, port scans, devices of
+3. Block a device completely, or single services
+4. Protection against attacks: blocklists through banIP, port scans, devices of
    your own that behave strangely. It does not look into packets, so it is not
    a full IPS
-6. Later: remote access with WireGuard, OpenWrt updates, speed limits,
+5. Later: remote access with WireGuard, OpenWrt updates, speed limits,
    choosing channels at night, a speed test with history, switch ports
 
 Every change will have to take itself back if the device cannot be reached
