@@ -10,7 +10,7 @@
 #   sh wrthog.sh /tmp/wrthog [de|en]                 from a folder
 #   sh /www/wrthog/install.sh remove             take everything away again
 
-VERSION=0.4.0
+VERSION=0.5.0
 WWW=/www/wrthog
 ACL=/usr/share/rpcd/acl.d
 KEEP=/lib/upgrade/keep.d/wrthog
@@ -152,6 +152,24 @@ if [ $HELPER = 1 ] && [ "${FLASH:-0}" -ge 1500 ] && [ ! -e /usr/sbin/umdns ] && 
 	yes "Auch das kleine Paket umdns installieren? Damit erkennt Wrthog Fernseher, Lautsprecher und Drucker genauer. [J/n] " "Install the small package umdns as well? It lets Wrthog recognise televisions, speakers and printers better. [Y/n] " y && EXTRA=umdns
 fi
 
+# Content analysis: only where the traffic of all devices passes, and only if
+# somebody says yes. netifyd does the recognition.
+CONTENT=$(uci -q get wrthog.main.content)
+ROUTER=0; uci -q get network.wan >/dev/null && [ -n "$(ubus call network.interface.wan status 2>/dev/null | grep '"up": true')" ] && ROUTER=1
+if [ $HELPER = 1 ] && [ "$CONTENT" = 1 ]; then
+	yes "Inhaltsanalyse eingeschaltet lassen? [J/n] " "Keep the content analysis switched on? [Y/n] " y || CONTENT=0
+elif [ $HELPER = 1 ] && [ $ROUTER = 1 ] && [ "${DISTRIB_RELEASE%%.*}" -ge 24 ] 2>/dev/null && [ "${RAM:-0}" -ge 96 ] && { have netifyd || [ "${FLASH:-0}" -ge 8000 ]; }; then
+	echo
+	say "Inhaltsanalyse: zeigt, wofür das Internet genutzt wird, etwa Video, Spiele oder Updates." "Content analysis: shows what the internet is used for, such as video, games or updates."
+	say "Sie sieht Dienste, aber keine Inhalte, und merkt sich 24 Stunden im Arbeitsspeicher." "It sees services but no contents, and remembers 24 hours in memory."
+	say "Dafür läuft netifyd mit, etwa 20 bis 30 MB. Sag allen Bescheid, die dein Netz nutzen." "It needs netifyd, about 20 to 30 MB. Tell everybody who uses your network."
+	CONTENT=0; yes "Einschalten? [j/N] " "Switch it on? [y/N] " n && CONTENT=1
+fi
+if [ "$CONTENT" = 1 ]; then
+	have netifyd || EXTRA="$EXTRA netifyd"
+	[ -f /usr/lib/ucode/socket.so ] || EXTRA="$EXTRA ucode-mod-socket"
+fi
+
 # ------------------------------------------------------------------- set up
 
 if [ -n "$MISSING" ]; then
@@ -163,7 +181,9 @@ fi
 if [ -n "$EXTRA" ]; then
 	[ -n "$MISSING" ] || $UPDATE >/dev/null 2>&1
 	say "Installiere $EXTRA" "Installing $EXTRA"
-	$ADD $EXTRA >/dev/null 2>&1 || say "$EXTRA ließ sich nicht installieren, Wrthog läuft auch ohne." "$EXTRA could not be installed, Wrthog works without it."
+	for p in $EXTRA; do
+		$ADD $p >/dev/null 2>&1 || say "$p ließ sich nicht installieren, Wrthog läuft auch ohne." "$p could not be installed, Wrthog works without it."
+	done
 fi
 
 if [ -n "$P1" ]; then
@@ -185,6 +205,13 @@ chmod 644 "$WWW"/*.* "$WWW"/*/*
 
 cp "$WWW/setup/wrthog.json" "$WWW/setup/wrthog-config.json" "$ACL/"
 [ -f /etc/config/wrthog ] || cp "$WWW/setup/wrthog.conf" /etc/config/wrthog
+if [ -n "$CONTENT" ]; then
+	uci -q set wrthog.main.content="$CONTENT"
+	uci commit wrthog
+	# nothing may leave the house: netifyd's own upload stays off
+	[ "$CONTENT" = 1 ] && [ -f /etc/netifyd.conf ] && grep -q '^ *enable_sink *= *yes' /etc/netifyd.conf && sed -i 's/^ *enable_sink *=.*/enable_sink = no/' /etc/netifyd.conf && /etc/init.d/netifyd restart >/dev/null 2>&1
+	[ "$CONTENT" = 1 ] && [ -x /etc/init.d/netifyd ] && { /etc/init.d/netifyd enable; /etc/init.d/netifyd start; } >/dev/null 2>&1
+fi
 
 uci -q delete rpcd.wrthog
 uci set rpcd.wrthog=login

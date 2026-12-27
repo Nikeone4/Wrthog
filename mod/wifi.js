@@ -20,6 +20,8 @@ const MINUTE = 60e3;
 const s8 = (v) => v > 127 && v < 256 ? v - 256 : v;
 const idOf = WH.idOf = (mac) => mac.toLowerCase().replace(/[^0-9a-f]/g, '');
 
+WH.macOf = (id) => (id.match(/../g) || []).join(':');
+
 WH.client = (mac) => {
 	const id = idOf(mac);
 	let c = net.clients.get(id);
@@ -405,7 +407,7 @@ const nearest = (c, i) => {
 };
 
 // the mean of the last minutes, so that a single download is no alarm
-const lately = (key, i, ms) => {
+const lately = WH.lately = (key, i, ms) => {
 	const a = st.get(key) || [], from = st.T[i] - ms;
 	let sum = 0, n = 0;
 
@@ -420,36 +422,10 @@ WH.rules.push((i) => {
 
 		return { tone: 'bad', icon: WH.clientIcon(c), title: `${WH.clientName(c)}: ${q.why}`, text: `${WH.nodeName(WH.whereNode(c, i))}, ${WH.dbm(s)}` + (n && n.s - s >= 8 ? '. ' + _('{ap} hört es besser', { ap: WH.nodeName(n.key.split('/')[0]) }) : ''), act: 'open|client|' + c.id };
 	});
-	const used = {}, all = Array.from(net.nodes.values()).flatMap((n) => Object.keys(n.radios).map((k) => n.radios[k]));
-
-	for (const n of net.nodes.values()) {
-		const done = new Set(), act = 'open|node|' + n.id;
-
-		for (const k of Object.keys(n.radios)) {
-			const x = n.radios[k];
-
-			if (x.open) r.push({ tone: 'bad', icon: 'lock', title: _('{name}: WLAN ohne Passwort', { name: n.label }), text: x.ssid || '', act });
-			// several networks on one radio share the channel
-			if (done.has(x.band + '/' + x.ch)) continue;
-			done.add(x.band + '/' + x.ch);
-
-			const busy = lately('r/' + x.key, i, 5 * MINUTE);
-
-			if (x.band === 2 && x.width >= 40) r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{name}: 40 MHz im 2,4-GHz-Band', { name: n.label }), text: _('20 MHz stört Nachbarn weniger und ist meist stabiler'), act });
-			if (busy > 70) {
-				const c = WH.online(i).filter((o) => { const w = WH.where(o, i), z = w && !w.includes('/#') && WH.radio(w); return z && z.band === x.band && w.startsWith(n.id + '/'); }).length;
-				const free = x.band === 2 ? [1, 6, 11].filter((ch) => !all.some((o) => o.band === 2 && Math.abs(o.ch - ch) < 4)) : [];
-
-				r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{name}: Kanal {ch} ist voll', { name: n.label, ch: x.ch }), text: [_('{p} der Funkzeit belegt', { p: WH.pct(busy) }), c > 1 ? _('das bremst {n} Geräte', { n: c }) : ''].filter(Boolean).join(', ') + (free.length ? '. ' + _('Kanal {ch} nutzt keiner deiner Access Points', { ch: free[0] }) : ''), act });
-			}
-
-			const id = x.band + '/' + x.ch, twin = used[id];
-
-			// a repeater has to share the channel with its uplink
-			if (twin && twin !== n && !n.uplink && !twin.uplink) r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{a} und {b} teilen sich Kanal {ch}', { a: twin.label, b: n.label, ch: x.ch }), text: _('Verschiedene Kanäle geben beiden mehr Funkzeit'), act: 'go|wifi' });
-			used[id] = twin || n;
-		}
-	}
+	// full or shared channels are up to the recommendations (advise.js)
+	for (const n of net.nodes.values())
+		for (const k of Object.keys(n.radios))
+			if (n.radios[k].open) r.push({ tone: 'bad', icon: 'lock', title: _('{name}: WLAN ohne Passwort', { name: n.label }), text: n.radios[k].ssid || '', act: 'open|node|' + n.id });
 	return r;
 });
 
