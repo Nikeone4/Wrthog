@@ -1,6 +1,6 @@
 {
 	"wrthog-config": {
-		"description": "Wrthog: change radio settings",
+		"description": "Wrthog: change radio settings, services and access to the internet",
 		"read": {
 			"ubus": {
 				"network.wireless": [ "status" ],
@@ -9,6 +9,7 @@
 		},
 		"write": {
 			"ubus": {
+				"wrthog": [ "service", "access" ],
 				"uci": [ "set", "delete", "revert", "apply", "confirm" ],
 				"hostapd.*": [ "del_client" ],
 				"system": [ "reboot" ]

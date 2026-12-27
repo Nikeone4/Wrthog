@@ -33,9 +33,16 @@ and German. ([Kurzfassung auf Deutsch](README.de.md))
   afterwards Wrthog compares the airtime before and after
 * **Content analysis (off by default):** what the internet is used for, by
   kind, service and device, on the router
+* **Protection and services:** Adblock, AdBlock Fast, AdGuard Home, banIP, SQM,
+  DDNS and about 25 others are found by themselves. See whether they work,
+  pause the ad blocker for ten minutes, restart what is stuck
+* **Internet breaks:** switch the internet off for a device or for everything
+  with a tag, for half an hour or every night. The home network stays reachable
+* **Faults:** what the system log complains about, in plain words and with what
+  helps: a full memory, crashes, radar, a loose cable, a wrong Wi-Fi password
 
-Networks and VLANs are only shown so far. Channel, width and transmit power
-can be changed as well, if you allow it during the installation.
+Networks and VLANs are only shown so far. Radio settings, services and internet
+breaks can be changed as well, if you allow it during the installation.
 
 ## What makes it fit
 
@@ -52,6 +59,8 @@ where it finds what it needs.
 | `nlbwmon` | services per client |
 | `mwan3` | state of several internet lines |
 | `netifyd` and OpenWrt 24.10 or newer, on the router | content analysis, if you switch it on |
+| `adblock`, `banip`, `sqm-scripts`, `ddns-scripts` and others | their state, and buttons to pause or restart them |
+| `nftables` (22.03 and newer), on the router | internet breaks and bedtime |
 | `umdns` | recognises televisions, speakers and printers better, finds devices |
 | `lldpd` | finds devices, shows which port leads where |
 | a router of another make | everything but the readings of the internet line |
@@ -86,8 +95,9 @@ Remove it again with `sh /www/wrthog/install.sh remove`.
   minute into RAM (never to flash), finds other devices and passes requests on
   to them. How much it remembers depends on the free memory.
 * `files/usr/share/rpcd/acl.d/` holds the rights. The login `wrthog` can
-  read and nothing else. Changing radio settings is a second group that the
-  installer only grants if you say so. Changes use the same rollback as LuCI.
+  read and nothing else. Changing radio settings, services and internet breaks
+  is a second group that the installer only grants if you say so. Radio changes
+  use the same rollback as LuCI.
 
 ### Discovery
 
@@ -104,6 +114,19 @@ needs a look around: the radio listens to other channels for a moment, only
 when you tap on it, and only for logins that may change radio settings. Then
 every candidate gets a number for how much others cover it, weighted by how
 loud they are here. Your own access points count as well.
+
+### Internet breaks
+
+`wrthogd` keeps its own nftables table `inet wrthog` with the MAC addresses that
+have a break right now. It never touches your firewall, and the table is gone
+when nobody has a break. It works on the router only, for traffic that leaves
+through an internet line. Phones may use another random MAC address per network;
+switch that off on the children's devices, or they show up as new ones.
+
+### Services
+
+Wrthog starts, stops, pauses and restarts services through their init scripts.
+Their settings stay in LuCI. A pause ends by itself, even if the page is closed.
 
 ### Content analysis
 

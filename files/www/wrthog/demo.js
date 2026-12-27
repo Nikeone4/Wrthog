@@ -189,6 +189,12 @@ SERVICES['04:5d:4b:00:00:03'] = [['Netflix', 'video', 14, 0.01, 19, 23], ['ZDF',
 SERVICES['2c:f0:5d:00:00:02'] = [['Steam', 'games', 38, 0.01, 20, 22], ['Discord', 'chat', 0.9, 0.4, 18, 23], ['Windows-Updates', 'updates', 4.8, 0.01, 3, 5], ['Wikipedia', 'web', 0.3, 0.02, 15, 22]];
 SERVICES['00:11:32:00:00:01'] = [['Backblaze', 'cloud', 41, 0.99, 2, 4], ['Docker', 'cloud', 1.6, 0.01, 4, 5]];
 
+// services on the router, and breaks from the internet
+const SVC = { router: { adblock: { boot: true, run: null, state: 'enabled', blocked: 118432, feeds: ['adguard', 'certpl', 'hagezi'], last: '2026-12-27 04:10:07', wanted: true }, banip: { boot: true, run: true, state: 'active', blocked: 41207, feeds: ['turris', 'debl'], last: '2026-12-27 04:12:31', wanted: true }, sqm: { boot: true, run: null, wanted: true, lines: [{ dev: 'eth1', down: 900000, up: 450000 }] }, ddns: { boot: true, run: true, wanted: true, hosts: [{ name: 'zuhause.example.org', ago: 5400, bad: false }] }, nlbwmon: { boot: true, run: true }, netifyd: { boot: true, run: true }, miniupnpd: { boot: false, run: null } } };
+const BREAK = K === 'voll' && P[8] ? { [WH.idOf(P[8].mac)]: { pause: '', bed: '20:30-07:00' } } : {};
+const asleep = (bed) => { const m = /(\d+):(\d+)-(\d+):(\d+)/.exec(bed); if (!m) return false; const t = new Date(), now = t.getHours() * 60 + t.getMinutes(), a = +m[1] * 60 + +m[2], b = +m[3] * 60 + +m[4]; return a <= b ? now >= a && now < b : now >= a || now < b; };
+const accessOf = (d) => ({ can: K === 'voll' && !!d.router, now: d.router ? Object.keys(BREAK).filter((k) => BREAK[k].pause || asleep(BREAK[k].bed)) : [], list: d.router ? BREAK : {} });
+
 const without = [];
 let wiped = 0;
 
@@ -212,7 +218,7 @@ function offers(d) {
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, relay: S, label: S, scan: S, probe: S, forget: S };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S } : {}) };
 	return o;
 }
 
@@ -336,6 +342,27 @@ const A = {
 			}
 		}
 		return { available: true, wanted: true, on: true, since: Math.floor(Date.now() / 1000) - 5e5, hours: n, mem: 27, brakes: 0, kinds, use, by, skip: without };
+	},
+	'wrthog.services': (d) => ({ list: SVC[d.key] && K === 'voll' ? SVC[d.key] : d.col !== undefined ? { usteer: { boot: true, run: true } } : {}, resume: d.resume || {}, wg: null,
+		faults: K === 'voll' && d.key === 'garten' ? [{ id: 'cable', n: 14, last: 'Sun Dec 27 18:02:11', what: ['lan1'] }] : K === 'voll' && d.key === 'unten' ? [{ id: 'password', n: 23, last: 'Sun Dec 27 19:31:40', what: ['9c:7b:ef:05:06:07'] }] : [],
+		access: accessOf(d) }),
+	'wrthog.service': (d, a) => {
+		const x = (SVC[d.key] || {})[a.name];
+
+		if (!x) return { error: 'refused' };
+		if (a.act === 'suspend' || a.act === 'stop') { x.state = 'paused'; d.resume = a.minutes ? { [a.name]: { at: Math.floor(Date.now() / 1000) + a.minutes * 60, act: 'resume' } } : {}; }
+		else if (x.state) { x.state = 'enabled'; d.resume = {}; }
+		return { ok: true, code: 0 };
+	},
+	'wrthog.access': (d, a) => {
+		(a.mac || '').split(',').filter(Boolean).forEach((m) => {
+			const id = WH.idOf(m), e = BREAK[id] = BREAK[id] || { pause: '', bed: '' };
+
+			if (a.pause) e.pause = a.pause === 'off' ? '' : a.pause === 'on' ? '1' : String(Math.floor(Date.now() / 1000) + a.pause * 60);
+			if (a.bed) e.bed = a.bed === 'off' ? '' : a.bed;
+			if (!e.pause && !e.bed) delete BREAK[id];
+		});
+		return Object.assign({ ok: true }, accessOf(d));
 	},
 	'wrthog.forget': (d, a) => { if (!a.mac) wiped = Math.floor(Date.now() / 3600e3); else { const id = WH.idOf(a.mac), i = without.indexOf(id); if (a.skip && i < 0) without.push(id); if (!a.skip && i >= 0) without.splice(i, 1); } return { ok: true }; },
 	'iwinfo.scan': (d, a) => ({ results: aps.filter((x) => x !== d).map((x) => ({ ssid: ssidOf(a.device), bssid: bssid(x, a.device).toUpperCase(), channel: x.radios[a.device][1], signal: -66 })).concat(NEIGHBOURS.filter((x) => (d.radios[a.device][0] === 2) === (x[1] < 15)).map(([ssid, channel, signal, width], k) => ({ ssid, bssid: 'E8:DF:70:00:0' + k + ':01', channel, signal: signal + d.col * 3, ht_operation: { channel_width: width } }))) }),

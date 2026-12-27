@@ -253,3 +253,6 @@ code.cmd{display:block;background:var(--inverse-surface);color:var(--inverse-on-
 @media (max-width:400px){.tree .lead{width:36px;height:36px}.knot{column-gap:10px}.twigs{margin-left:21px}.twigs>.branch{padding-left:19px}.twigs>.branch::before{width:17px}.leaves{padding-left:20px}}
 @media (max-width:380px){.figures b{font-size:20px}.hero{padding:16px}.row{gap:12px;padding:10px 12px}#top{padding-left:12px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+h3.sub{margin:12px 16px 4px;font-size:14px}
+a.btn{text-decoration:none}

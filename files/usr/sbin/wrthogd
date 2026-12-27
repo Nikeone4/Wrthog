@@ -6,6 +6,8 @@
 //   history    one sample per minute, kept in RAM only (never written to flash)
 //   discovery  finds other Wrthog devices through whatever is present here
 //   relay      forwards requests to those devices, so one address is enough
+//   services   state of adblock, banIP, WireGuard and others, faults in the log
+//   access     no internet for a device, for a while or at night
 //   content    which services the internet is used for, only if switched on
 //
 // Everything is optional: a source that does not exist on this device is
@@ -18,7 +20,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -87,7 +89,7 @@ function loadConfig() {
 		if (s['.type'] == 'wrthog')
 			main = s;
 		else if (s['.type'] == 'label')
-			labels[name] = { name: s.name || '', icon: s.icon || '', tags: s.tags || '', skip: s.skip == '1' };
+			labels[name] = { name: s.name || '', icon: s.icon || '', tags: s.tags || '', skip: s.skip == '1', pause: s.pause || '', bed: s.bed || '' };
 	}
 
 	let nodes = main.node || [];
@@ -174,7 +176,8 @@ function capabilities() {
 		lldp: which('lldpcli') != null,
 		nlbwmon: which('nlbw') != null,
 		netifyd: which('netifyd') != null,
-		content: conf.content
+		content: conf.content,
+		nft: which('nft') != null
 	};
 }
 
@@ -1081,6 +1084,278 @@ function contentTable(hours) {
 	}
 }
 
+// ---------------------------------------------------------------- access
+//
+// A device without internet: an own nftables table drops what it sends to the
+// uplinks. Everything at home keeps working, the firewall of OpenWrt is not
+// touched, and the table is gone when nobody is paused.
+
+const MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
+let applied = '', paused = [];
+
+const canBlock = () => which('nft') != null && uplinks().router;
+
+function atNight(bed) {
+	let m = match(bed || '', /^([0-9]+):([0-9]+)-([0-9]+):([0-9]+)$/);
+
+	if (!m)
+		return false;
+
+	let t = localtime(), now = t.hour * 60 + t.min, from = +m[1] * 60 + +m[2], to = +m[3] * 60 + +m[4];
+
+	return from <= to ? now >= from && now < to : now >= from || now < to;
+}
+
+function accessApply(done) {
+	let macs = [], old = [], end = (ok) => { if (done) done(ok); };
+
+	for (let key, l in conf.labels) {
+		if (!match(key, /^[0-9a-f]{12}$/) || (!l.pause && !l.bed))
+			continue;
+
+		if (+l.pause > 1 && +l.pause <= time())
+			push(old, key);
+		else if (l.pause) {
+			push(macs, key);
+			continue;
+		}
+
+		if (atNight(l.bed))
+			push(macs, key);
+	}
+
+	// a pause that is over
+	if (length(old)) {
+		let c = cursor();
+
+		c.load('wrthog');
+
+		for (let key in old) {
+			c.delete('wrthog', key, 'pause');
+			conf.labels[key].pause = '';
+		}
+
+		c.commit('wrthog');
+	}
+
+	if (!which('nft') || (!length(macs) && applied == ''))
+		return end(true);
+
+	let up = uplinks(), devs = up.router ? uniq(map(up.wan, w => w.dev)) : [], rules = 'table inet wrthog\ndelete table inet wrthog\n';
+
+	if (length(macs) && length(devs))
+		rules += `table inet wrthog {
+	set stop { type ether_addr; elements = { ${join(', ', map(macs, k => replace(k, /(..)(..)(..)(..)(..)(..)/, '$1:$2:$3:$4:$5:$6')))} } }
+	chain forward {
+		type filter hook forward priority filter - 5; policy accept;
+		oifname { ${join(', ', map(devs, d => `"${d}"`))} } ether saddr @stop counter reject with icmpx admin-prohibited
+	}
+}
+`;
+
+	let load = () => {
+		fs.writefile(`${TMP}/access.nft`, rules);
+		run([ 'nft', '-f', `${TMP}/access.nft` ], (code) => {
+			if (code == 0) {
+				applied = length(macs) ? rules : '';
+				paused = macs;
+			}
+			else
+				warn('wrthogd: nftables refused the table for paused devices\n');
+
+			end(code == 0);
+		}, true);
+	};
+
+	if (applied != rules)
+		return load();
+
+	// somebody may have emptied the whole firewall
+	run([ 'nft', 'list', 'table', 'inet', 'wrthog' ], (code) => code == 0 ? end(true) : load());
+}
+
+function accessTable() {
+	let list = {};
+
+	for (let key, l in conf.labels)
+		if (l.pause || l.bed)
+			list[key] = { pause: l.pause, bed: l.bed };
+
+	return { can: canBlock(), now: paused, list };
+}
+
+// -------------------------------------------------------------- services
+//
+// Well-known services of OpenWrt: are they there, do they run, what do they
+// say about themselves. Nothing here knows how to configure them.
+
+const KNOWN = {
+	adblock: 1, 'adblock-fast': 1, 'adblock-lean': 1, adguardhome: 1, banip: 1, crowdsec: 1, snort: 1, 'https-dns-proxy': 1, stubby: 1, unbound: 1,
+	sqm: 1, qosify: 1, mwan3: 1, pbr: 1, ddns: 1, miniupnpd: 1, tailscale: 1, zerotier: 1, openvpn: 1, travelmate: 1, watchcat: 1,
+	nlbwmon: 1, netifyd: 1, usteer: 1, dawn: 1, umdns: 1, lldpd: 1, samba4: 1, ksmbd: 1, minidlna: 1, mosquitto: 1
+};
+const GENERAL = { start: 1, stop: 1, restart: 1 };
+const OWN = { adblock: { suspend: 1, resume: 1, reload: 1 }, 'adblock-fast': { dl: 1 }, banip: { reload: 1 } };
+
+let resume = parse(fs.readfile(`${TMP}/resume.json`) || '') || {}, faults = [], faultsAt = 0, wg = null, services = null, servicesAt = 0;
+
+function resumeDue() {
+	for (let name in keys(resume))
+		if (resume[name].at <= time()) {
+			run([ `/etc/init.d/${name}`, resume[name].act ], () => 0);
+			delete resume[name];
+			fs.writefile(`${TMP}/resume.json`, sprintf('%J', resume));
+		}
+}
+
+const sections = (all, type_) => filter(values(all || {}), s => s['.type'] == type_);
+const number = (s) => { let m = match(replace(`${s ?? ''}`, /[.,]/g, ''), /[0-9]+/); return m ? +m[0] : null; };
+const plainList = (l) => filter(type(l) == 'array' ? l : type(l) == 'object' ? values(l) : [], x => type(x) == 'string' && x != '-');
+const runtime = (path) => parse(fs.readfile(`/var/run/${path}`) || fs.readfile(`/tmp/run/${path}`) || '');
+
+function details(name, list, c) {
+	let j, all;
+
+	switch (name) {
+	case 'adblock':
+		j = runtime('adblock/adblock.runtime.json') || {};
+
+		return { state: match(j.adblock_status || '', /^[a-z]+/)?.[0], blocked: number(j.blocked_domains), feeds: plainList(j.active_feeds), last: match(j.last_run || '', /([0-9-]{10} [0-9:]{8})/)?.[1], wanted: c.get('adblock', 'global', 'adb_enabled') == '1' };
+
+	case 'adblock-fast':
+		j = list['adblock-fast']?.data || {};
+		for (let k, i in list['adblock-fast']?.instances || {})
+			j = i.data || j;
+
+		return { state: match(j.status || '', /Fail|Error/) ? 'error' : match(j.status || '', /Success/) ? 'enabled' : match(j.status || '', /Paused/) ? 'paused' : match(j.status || '', /Stopped/) || !j.status ? 'stopped' : 'processing', blocked: j.entries, wanted: c.get('adblock-fast', 'config', 'enabled') == '1' };
+
+	case 'banip':
+		j = runtime('banIP/banIP.runtime.json') || {};
+
+		return { state: match(j.status || '', /^[a-z]+/)?.[0], blocked: number(split(j.element_count || '', ' ')[0]), feeds: plainList(j.active_feeds), last: match(j.last_run || '', /([0-9-]{10} [0-9:]{8})/)?.[1], wanted: c.get('banip', 'global', 'ban_enabled') == '1' };
+
+	case 'sqm':
+		all = filter(sections(c.get_all('sqm'), 'queue'), q => q.enabled == '1');
+
+		return { wanted: length(all) > 0, lines: map(all, q => ({ dev: q.interface, down: number(q.download), up: number(q.upload) })) };
+
+	case 'ddns':
+		all = filter(sections(c.get_all('ddns'), 'service'), s => s.enabled == '1');
+
+		return { wanted: length(all) > 0, hosts: map(all, s => {
+			let t = number(text(`/var/run/ddns/${s['.name']}.update`)), up = number(split(text('/proc/uptime') || '0', '.')[0]);
+
+			return { name: s.lookup_host || s.domain, ago: t ? max(0, up - t) : null, bad: (fs.stat(`/var/run/ddns/${s['.name']}.err`)?.size || 0) > 0 };
+		}) };
+	}
+
+	return {};
+}
+
+// What the log says, as far as it means trouble: [id, pattern, how often it
+// has to appear]. The web interface has the words for it.
+const FAULTS = [
+	[ 'memory', /Out of memory: Killed process [0-9]+ \(([^)]+)\)/, 1 ],
+	[ 'loop', /Instance ([A-Za-z0-9_.-]+)::.* in a crash loop/, 1 ],
+	[ 'crash', /do_page_fault\(\): sending SIG[A-Z]+ to ([A-Za-z0-9_.-]+)|kernel: .*\] ([A-Za-z0-9_.-]+)\[[0-9]+\]: segfault/, 1 ],
+	[ 'kernel', /Kernel panic|\] BUG: |rcu: .*detected.*stall|\] Oops/, 1 ],
+	[ 'radio', /mt7[0-9a-z]+.*(Message .* timeout|chip reset)|ath1[012]k.*(firmware crashed|failed to)|brcmfmac.*(timed out|firmware halted)/, 2 ],
+	[ 'radar', /(DFS-RADAR-DETECTED)/, 1 ],
+	[ 'password', /AP-STA-POSSIBLE-PSK-MISMATCH ([0-9a-f:]{17})/, 6 ],
+	[ 'dhcp', /no address range available for DHCP request|DHCP.*no address available/, 1 ],
+	[ 'dns', /Maximum number of concurrent DNS queries reached/, 1 ],
+	[ 'table', /nf_conntrack: (nf_conntrack: )?table full/, 1 ],
+	[ 'space', /No space left on device/, 1 ],
+	[ 'flash', /(jffs2|UBIFS|ubi[0-9]*) (error|warning).*(CRC|corrupt|bad)/, 1 ],
+	[ 'cable', /kernel: .*\] [^ ]+ .*([a-z]+[0-9.]*): Link is Down/, 6 ],
+	[ 'login', /dropbear.*(Bad password attempt|Login attempt for nonexistent user).* from ([0-9a-f.:]+):[0-9]+/, 5 ]
+];
+
+function readLog(s) {
+	let seen = {};
+
+	for (let l in split(s || '', '\n'))
+		for (let f in FAULTS) {
+			let m = match(l, f[1]);
+
+			if (!m)
+				continue;
+
+			// what it is about: the last group that has something
+			let what = '';
+
+			for (let i = 1; i < length(m); i++)
+				if (m[i])
+					what = m[i];
+
+			let e = seen[f[0]] ??= { id: f[0], n: 0, need: f[2], what: {} };
+
+			e.n++;
+			e.last = match(l, /^[A-Za-z]+ [A-Za-z]+ +[0-9]+ [0-9:]{8}/)?.[0];
+
+			if (length(e.what) < 5 || e.what[what])
+				e.what[what] = (e.what[what] || 0) + 1;
+
+			break;
+		}
+
+	return map(filter(values(seen), e => e.n >= e.need), e => ({ id: e.id, n: e.n, last: e.last, what: filter(keys(e.what), k => k != '') }));
+}
+
+// peers without their keys
+function readWg(s, c) {
+	let names = {}, r = [];
+
+	for (let x in values(c.get_all('network') || {}))
+		if (x.public_key)
+			names[x.public_key] = x.description;
+
+	for (let l in split(trim(s || ''), '\n')) {
+		let f = split(l, '\t');
+
+		if (length(f) == 9)
+			push(r, { dev: f[0], name: names[f[1]] || null, ago: +f[5] ? max(0, time() - +f[5]) : null, rx: +f[6], tx: +f[7] });
+	}
+
+	return r;
+}
+
+function servicesTable(done) {
+	if (services && time() - servicesAt < 20)
+		return done({ ...services, resume, access: accessTable() });
+
+	let list = call('service', 'list') || {}, c = cursor(), r = {}, left = 1, end = () => {
+		if (--left > 0)
+			return;
+
+		services = { list: r, faults, wg };
+		servicesAt = time();
+		done({ ...services, resume, access: accessTable() });
+	};
+
+	for (let name in KNOWN) {
+		if (!fs.access(`/etc/init.d/${name}`, 'x'))
+			continue;
+
+		let procs = values(list[name]?.instances || {}), dead = filter(procs, i => !i.running);
+
+		r[name] = { boot: length(fs.glob(`/etc/rc.d/S[0-9][0-9]${name}`)) > 0, run: length(procs) ? length(dead) == 0 : null, code: length(dead) ? dead[0].exit_code : null, ...details(name, list, c) };
+	}
+
+	if (time() - faultsAt > 300 && which('logread')) {
+		left++;
+		faultsAt = time();
+		run([ 'logread', '-l', '3000' ], (code, s) => { faults = code == 0 ? readLog(s) : []; end(); });
+	}
+
+	if (which('wg')) {
+		left++;
+		run([ 'wg', 'show', 'all', 'dump' ], (code, s) => { wg = readWg(s, c); end(); });
+	}
+
+	end();
+}
+
 // ----------------------------------------------------------------- service
 
 const allowed = (r) => {
@@ -1240,6 +1515,73 @@ const service = {
 		}
 	},
 
+	services: {
+		args: { ...S },
+		call: (req) => {
+			req.defer();
+			servicesTable((r) => req.reply(r));
+		}
+	},
+
+	service: {
+		args: { name: '', act: '', minutes: 0, ...S },
+		call: (req) => {
+			let name = req.args.name, act = req.args.act, init = `/etc/init.d/${name}`;
+
+			if (!(name in KNOWN) || !(act in (OWN[name] || {}) || act in GENERAL) || !fs.access(init, 'x'))
+				return req.reply({ error: 'refused' });
+
+			delete resume[name];
+
+			if ((act == 'suspend' || act == 'stop') && req.args.minutes > 0)
+				resume[name] = { at: time() + clamp(req.args.minutes, 1, 1440) * 60, act: act == 'suspend' ? 'resume' : 'start' };
+
+			fs.writefile(`${TMP}/resume.json`, sprintf('%J', resume));
+			req.defer();
+			run([ init, act ], (code) => { servicesAt = 0; req.reply({ ok: code == 0, code }); }, true);
+		}
+	},
+
+	access: {
+		args: { mac: '', pause: '', bed: '', ...S },
+		call: (req) => {
+			let list = split(lc(req.args.mac || ''), ','), pause = req.args.pause, bed = req.args.bed, c = cursor();
+
+			if (!canBlock())
+				return req.reply({ error: 'no router' });
+
+			if (list[0] == '')
+				return req.reply(accessTable());
+
+			if (length(filter(list, m => !match(m, MAC))) || length(list) > 100 || (pause != null && !match(pause, /^(on|off|[0-9]{1,4})$/)) || (bed != null && !match(bed, /^(off|[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9])$/)))
+				return req.reply({ error: 'invalid' });
+
+			c.load('wrthog');
+
+			for (let mac in list) {
+				let key = replace(mac, /:/g, '');
+
+				if (!c.get('wrthog', key))
+					c.set('wrthog', key, 'label');
+
+				if (pause == 'off')
+					c.delete('wrthog', key, 'pause');
+				else if (pause != null)
+					c.set('wrthog', key, 'pause', pause == 'on' ? '1' : `${time() + +pause * 60}`);
+
+				if (bed == 'off')
+					c.delete('wrthog', key, 'bed');
+				else if (bed != null)
+					c.set('wrthog', key, 'bed', bed);
+			}
+
+			c.commit('wrthog');
+			loadConfig();
+			req.defer();
+			accessApply((ok) => req.reply({ ok, ...accessTable() }));
+		}
+	},
+
 	relay: {
 		args: { addr: '', body: '', ...S },
 		call: (req) => {
@@ -1301,16 +1643,17 @@ const service = {
 
 			let c = cursor();
 
-			let skip = conf.labels[key]?.skip;
+			let old = conf.labels[key] || {}, keep = { skip: old.skip ? '1' : '', pause: old.pause || '', bed: old.bed || '' };
 
 			c.load('wrthog');
 			c.delete('wrthog', key);
 
-			if (name != '' || icon != '' || tags != '' || skip) {
+			if (name != '' || icon != '' || tags != '' || keep.skip || keep.pause || keep.bed) {
 				c.set('wrthog', key, 'label');
 
-				if (skip)
-					c.set('wrthog', key, 'skip', '1');
+				for (let k, v in keep)
+					if (v)
+						c.set('wrthog', key, k, v);
 
 				if (name != '')
 					c.set('wrthog', key, 'name', name);
@@ -1348,6 +1691,8 @@ finder = uloop.timer(1500, () => {
 	discover();
 	contentStart();
 	contentWatch();
+	accessApply();
+	resumeDue();
 	finder.set(60000);
 });
 

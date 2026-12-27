@@ -17,6 +17,12 @@ Router auch, wofür das Internet genutzt wird: nach Art, Dienst und Gerät. Dies
 Inhaltsanalyse ist aus, bis du sie bei der Installation einschaltest. Sie sieht
 Dienste, aber keine Inhalte. Sag allen Bescheid, die dein Netz nutzen.
 
+Werbeblocker wie Adblock, AdBlock Fast und AdGuard Home, dazu banIP, SQM, DDNS
+und viele andere Dienste erkennt Wrthog selbst. Es zeigt, ob sie laufen, und
+kann sie pausieren. Einzelnen Geräten oder allen mit einem Tag gibst du eine
+Internet-Pause oder eine Schlafenszeit. Störungen aus dem Systemprotokoll
+erklärt Wrthog in einfachen Worten.
+
 Der Name spricht sich wie „Warthog“, also Warzenschwein. Nur mit WRT drin.
 
 ## Installieren
