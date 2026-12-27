@@ -15,12 +15,14 @@ const { h, _, raw } = WH;
 const RIGHT = {
 	config: ['tune', () => _('Einstellungen ändern'), () => _('Einstellungen'), () => _('Funk einstellen, Dienste und Internet pausieren, Funktionen von Wrthog schalten, neu starten')],
 	update: ['sync', () => _('Updates per Knopf'), () => _('Updates'), () => _('Das Gerät sieht täglich auf GitHub nach, installiert aber nur auf Knopfdruck.')],
-	firewall: ['shield', () => _('Firewall und Routing ändern'), () => _('Firewall und Routing'), () => _('Wer das Wrthog-Passwort hat, kann dann auch Ports ins Internet öffnen.')]
+	firewall: ['shield', () => _('Firewall und Routing ändern'), () => _('Firewall und Routing'), () => _('Wer das Wrthog-Passwort hat, kann dann auch Ports ins Internet öffnen.')],
+	backup: ['history', () => _('Sichern und zurückspielen'), () => _('Sicherung'), () => _('Einstellungen sichern. Zum Herunterladen und Zurückspielen fragt das Gerät trotzdem jedes Mal nach dem Passwort von root.')]
 };
 
 const can = (n) => !!n && n.online && n.has('wrthog.rights') && !!n.helper && !!n.helper.rights;
 const nodes = () => WH.sortedNodes().filter(can);
-const fits = (n, k) => k !== 'firewall' || n.helper.rights.firewall || (n.helper.parts && ['on', 'off'].includes((n.helper.parts.list.firewall || {}).state));
+// a device with an older version does not know every right yet
+const fits = (n, k) => k in n.helper.rights && (k !== 'firewall' || n.helper.rights.firewall || (n.helper.parts && ['on', 'off'].includes((n.helper.parts.list.firewall || {}).state)));
 
 // for the places where something is missing: a button if it can be allowed
 // here, otherwise the way over the installer

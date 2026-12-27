@@ -262,7 +262,7 @@ class Node {
 		// rights are fixed at sign-in: after an update an old session lacks the new ones
 		if (rights.ubus && !this.fresh && this.caps.wrthog && this.caps.wrthog.firewall) {
 			this.rights = rights.ubus;
-			if (!this.may('wrthog', 'firewall') || (this.caps.wrthog.channels && !this.may('wrthog', 'channels')) || (this.caps.wrthog.rights && !this.may('wrthog', 'rights')) || (this.caps.wrthog.doctor && this.may('wrthog', 'service') && !this.may('wrthog', 'doctor')) || (this.caps.wrthog.part && this.may('wrthog', 'service') && !this.may('wrthog', 'part'))) { this.stale = true; return false; }
+			if (!this.may('wrthog', 'firewall') || (this.caps.wrthog.channels && !this.may('wrthog', 'channels')) || (this.caps.wrthog.backups && !this.may('wrthog', 'backups')) || (this.caps.wrthog.rights && !this.may('wrthog', 'rights')) || (this.caps.wrthog.doctor && this.may('wrthog', 'service') && !this.may('wrthog', 'doctor')) || (this.caps.wrthog.part && this.may('wrthog', 'service') && !this.may('wrthog', 'part'))) { this.stale = true; return false; }
 		}
 		this.stale = false;
 

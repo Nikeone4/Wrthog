@@ -205,7 +205,7 @@ const TABS = WH.tabs = {
 	wifi: [['ssids', () => _('Funknetze')], ['channels', () => _('Kanäle')], ['roaming', () => _('Roaming')]],
 	net: [['plan', () => _('Plan')], ['nets', () => _('Netze')], ['line', () => _('Internet')]],
 	traffic: [['use', () => _('Nutzung')], ['rules', () => _('Regeln')], ['filter', () => _('Filter')]],
-	setup: [['access', () => _('Zugang')], ['updates', () => _('Updates')], ['services', () => _('Dienste')], ['diagnose', () => _('Diagnose')]]
+	setup: [['access', () => _('Zugang')], ['updates', () => _('Updates')], ['backup', () => _('Sicherung')], ['services', () => _('Dienste')], ['diagnose', () => _('Diagnose')]]
 };
 const tabOf = (c) => c.tab || (TABS[c.page] ? TABS[c.page][0][0] : null);
 const cardsOf = (id, tab) => cards.filter((c) => c.page === id && (!tab || tabOf(c) === tab) && (!c.when || c.when()));
@@ -420,8 +420,8 @@ function paintSheet(fresh) {
 	if (fresh) { $('#sheet .in').scrollTop = 0; $('#close').focus({ preventScroll: true }); }
 }
 
-WH.open = (id, arg) => { if (sheets.leave) sheets.leave(); S.sheet = { id, arg }; paintSheet(true); };
-WH.close = () => { if (sheets.leave) sheets.leave(); S.sheet = null; render(); };
+WH.open = (id, arg) => { if (sheets.leave) sheets.leave(); S.sheet = { id, arg }; WH.emit('sheet', id); paintSheet(true); };
+WH.close = () => { if (sheets.leave) sheets.leave(); S.sheet = null; WH.emit('sheet', null); render(); };
 
 // ----------------------------------------------------------------- time bar
 
@@ -476,7 +476,7 @@ does.undo = () => { const f = undo; $('#snack').innerHTML = ''; if (f) f(); };
 
 const place = (hash) => { const [id, tab] = hash.replace(/^#/, '').split('/'); if (!pages.some((p) => p.id === id)) return false; S.page = id; S.tab[id] = tab || null; return true; };
 
-does.go = (id, tab) => { place(id + '/' + (tab || '')); S.sheet = null; if (sheets.leave) sheets.leave(); location.hash = id + (tab ? '/' + tab : ''); drawn = ''; renderNow(); };
+does.go = (id, tab) => { place(id + '/' + (tab || '')); S.sheet = null; WH.emit('sheet', null); if (sheets.leave) sheets.leave(); location.hash = id + (tab ? '/' + tab : ''); drawn = ''; renderNow(); };
 does.setup = () => does.go(S.page === 'setup' ? 'home' : 'setup');
 does.open = (id, ...arg) => WH.open(id, arg.length ? arg.join('|') : undefined);
 does.close = () => WH.close();
@@ -563,7 +563,7 @@ WH.inputs = {};
 addEventListener('hashchange', () => {
 	const now = S.page + (S.tab[S.page] ? '/' + S.tab[S.page] : '');
 
-	if (location.hash.slice(1) !== now && place(location.hash)) { S.sheet = null; renderNow(); }
+	if (location.hash.slice(1) !== now && place(location.hash)) { S.sheet = null; WH.emit('sheet', null); renderNow(); }
 });
 
 // ------------------------------------------------------------------- set up

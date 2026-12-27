@@ -243,7 +243,7 @@ const S = { ubus_rpc_session: 'string' };
 let scanUntil = 0, extra = false;
 
 // what the login may do; in the first example everything is allowed
-const allowed = (d) => d.rights || (d.rights = { config: K === 'voll', update: K === 'voll', firewall: K === 'voll' && !!d.router });
+const allowed = (d) => d.rights || (d.rights = { config: K === 'voll', update: K === 'voll', firewall: K === 'voll' && !!d.router, backup: K === 'voll' });
 
 function offers(d) {
 	const o = { system: { board: S, info: S }, 'network.interface': { dump: S }, 'network.device': { status: S }, session: { login: S, destroy: S, access: S } };
@@ -257,7 +257,7 @@ function offers(d) {
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, firewall: S, routing: S, refused: S, path: S, channels: S, relay: S, label: S, scan: S, probe: S, forget: S, rights: S, ...(allowed(d).config ? { service: S, access: S, doctor: S, part: { ubus_rpc_session: 'string', id: 'string', on: 'boolean' } } : {}), ...(allowed(d).update ? { update: S } : {}), ...(allowed(d).firewall ? { change: S, confirm: S, takeback: S, way: S } : {}) };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, firewall: S, routing: S, refused: S, path: S, channels: S, backups: S, relay: S, label: S, scan: S, probe: S, forget: S, rights: S, ...(allowed(d).config ? { service: S, access: S, doctor: S, part: { ubus_rpc_session: 'string', id: 'string', on: 'boolean' } } : {}), ...(allowed(d).update ? { update: S } : {}), ...(allowed(d).firewall ? { change: S, confirm: S, takeback: S, way: S } : {}), ...(allowed(d).backup ? { backup: S } : {}) };
 	return o;
 }
 
@@ -267,7 +267,19 @@ const memory = (d) => { const total = 254504960, free = total * (1 - d.ram / 100
 const partsOf = (d) => {
 	const off = d.off || [], r = !!d.router && K === 'voll', is = (k) => r ? { state: off.includes(k) ? 'off' : 'on' } : null;
 
-	return { role: d.router ? 'router' : 'ap', chosen: true, routes: !!d.router, ram: Math.round(memory(d).available / 1048576), flash: d.key === 'garten' ? 410 : 16384, list: { traffic: is('traffic') || { state: 'package', lack: ['nlbwmon'] }, access: is('access') || { state: 'role' }, firewall: is('firewall') || { state: 'role' }, content: is('content') || { state: 'role' }, ui: { state: d.key === 'garten' ? 'installer' : 'on', need: 700 } } };
+	return { role: d.router ? 'router' : 'ap', chosen: true, routes: !!d.router, ram: Math.round(memory(d).available / 1048576), flash: d.key === 'garten' ? 410 : 16384, list: { backup: { state: off.includes('backup') ? 'off' : 'on' }, traffic: is('traffic') || { state: 'package', lack: ['nlbwmon'] }, access: is('access') || { state: 'role' }, firewall: is('firewall') || { state: 'role' }, content: is('content') || { state: 'role' }, ui: { state: d.key === 'garten' ? 'installer' : 'on', need: 700 } } };
+};
+
+const standsOf = (d) => {
+	if (d.stands) return d.stands;
+	const t = Math.floor(Date.now() / 1000);
+	d.stands = [
+		{ id: t - 34560, at: t - 34560, by: 'night', size: 19000, release: d.version, fits: true, change: [], stay: [], on: [], off: [] },
+		{ id: t - 293760, at: t - 293760, by: 'hand', size: 18500, release: d.version, fits: true, change: ['etc/config/wireless'], stay: [], on: [], off: [] },
+		{ id: t - 812160, at: t - 812160, by: 'night', size: 20200, release: d.version, fits: true, change: ['etc/config/firewall', 'etc/config/wireless'], stay: [], on: [], off: [] },
+		{ id: t - 1762560, at: t - 1762560, by: 'night', size: 19500, release: '25.12.5', fits: true, change: ['etc/config/dhcp', 'etc/config/network', 'etc/config/wireless', 'etc/crontabs/root'], stay: [], on: ['sqm'], off: [] }
+	];
+	return d.stands;
 };
 
 const A = {
@@ -457,12 +469,14 @@ const A = {
 		if (K === 'voll' && d.key === 'garten') log.push({ at: t - 9 * 86400, dev: 'phy0-ap0', band: 2, a: 6, b: 11, why: 'plan', ok: true, before: 44, after: 63 }, { at: t - 8 * 86400, dev: 'phy0-ap0', band: 2, a: 11, b: 6, why: 'back', ok: true, before: 44, after: 63 });
 		return { mode: q.mode, night: DOC.night, looking: q.until > Date.now(), radios, votes, lock: {}, log, open: {}, nights: 2, peers: aps.length - 1, now: t };
 	},
+	'wrthog.backups': (d, a) => { if ((d.off || []).includes('backup')) return { can: false, stands: [] }; if (d.saving && Date.now() > d.saving) { d.saving = 0; const t = Math.floor(Date.now() / 1000); const st = standsOf(d); st.unshift({ id: t, at: t, by: 'hand', size: 19400, release: d.version, fits: true, change: [], stay: [], on: [], off: [] }); while (st.length > 5) st.pop(); } if (d.restore && Date.now() > d.restore.until) { const t = Math.floor(Date.now() / 1000); d.result = { what: 'kept', at: t }; const x = standsOf(d).find((s) => s.id === d.restore.id); if (x) { x.change = []; x.on = []; x.off = []; } d.restore = null; } const st = standsOf(d), x = a.id ? st.find((s) => s.id === a.id) : null; return { can: true, now: Math.floor(Date.now() / 1000), checked: st[0] ? st[0].id : null, busy: d.saving ? 'make' : d.restore ? 'restore' : null, free: 14800, error: null, result: d.result || null, wait: null, restoring: !!d.restore, lack: a.id ? (x && x.on.indexOf('sqm') >= 0 ? ['sqm-scripts'] : []) : null, stands: st }; },
+	'wrthog.backup': (d, a) => { if ((d.saving || d.restore) && (a.act === 'now' || a.act === 'open' || a.act === 'restore')) return { error: 'busy' }; if (a.act === 'now') { d.saving = Date.now() + 2500; return { ok: true }; } if (a.act === 'keep' || a.act === 'undo') return { error: 'late' }; if ((a.act === 'open' || a.act === 'restore') && (!a.password || a.password === 'falsch')) return { error: 'password' }; if (a.act === 'open') { d.file = a.kind === 'put' ? '' : btoa('example ' + d.host); return { ok: true, ticket: 'demo', piece: 49152 }; } if (a.act === 'piece') return a.at > 0 ? { size: atob(d.file).length, data: '' } : { size: atob(d.file).length, data: d.file }; if (a.act === 'put') return { ok: true, at: a.at + atob(a.data).length }; if (a.act === 'take') { const t = Math.floor(Date.now() / 1000), st = standsOf(d); st.unshift({ id: t, at: t - 40 * 86400, by: 'file', size: 18800, release: d.version, fits: true, change: ['etc/config/wireless'], stay: [], on: [], off: [] }); while (st.length > 5) st.pop(); return { ok: true, id: t }; } if (a.act === 'restore') { if (!standsOf(d).find((s) => s.id === a.id)) return { error: 'gone' }; d.result = null; d.away = Date.now() + 9000; d.restore = { id: a.id, until: Date.now() + 9000 }; return { ok: true, patience: 600 }; } return { error: 'invalid' }; },
 	'wrthog.rights': (d, a) => {
 		const r = allowed(d);
 
 		if (!a.password || a.password === 'falsch') return { error: 'password', rights: r };
 		if (a.firewall && !d.router) return { error: 'role', rights: r };
-		['config', 'update', 'firewall'].forEach((k) => { if (typeof a[k] === 'boolean') r[k] = a[k]; });
+		['config', 'update', 'firewall', 'backup'].forEach((k) => { if (typeof a[k] === 'boolean') r[k] = a[k]; });
 		return { ok: true, rights: Object.assign({}, r) };
 	},
 	'wrthog.doctor': (d, a) => {
