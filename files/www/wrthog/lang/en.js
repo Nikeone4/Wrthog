@@ -131,7 +131,6 @@ WH.lang.en = {
 	"{name} braucht ein Update": "{name} needs an update",
 	"OpenWrt {v} bekommt keine Sicherheitsupdates mehr": "OpenWrt {v} no longer gets security updates",
 	"Passwort für dieses Gerät": "Password for this device",
-	"Hier wurde ein anderes Passwort vergeben als auf dem ersten Gerät.": "This device has a different password than the first one.",
 	"Passwort": "Password",
 	"Anmelden": "Sign in",
 	"{name} ist verbunden": "{name} is connected",
@@ -719,5 +718,9 @@ WH.lang.en = {
 	"Leitung frei": "Line free",
 	"Leitung voll": "Line full",
 	"Videoanrufe und Spiele bleiben flüssig, auch wenn jemand etwas Großes lädt.": "Video calls and games stay smooth, even when someone downloads something big.",
-	"Das kostet etwa 10 % Tempo und Rechenleistung auf dem Router.": "This costs about 10 % of the speed and processing power on the router."
+	"Das kostet etwa 10 % Tempo und Rechenleistung auf dem Router.": "This costs about 10 % of the speed and processing power on the router.",
+	"Anmeldung abgelaufen": "Sign-in expired",
+	"Gib dein Wrthog-Passwort einmal ein. Es gilt für alle Geräte in der Liste. Wrthog merkt sich nur die Anmeldung, nicht das Passwort.": "Enter your Wrthog password once. It is used for all devices in the list. Wrthog only remembers the sign-in, not the password.",
+	"Das passiert nach einem Neustart oder Update dieses Geräts. Das Passwort ist noch dasselbe.": "This happens after a restart or an update of this device. The password is still the same.",
+	"Dein Passwort passt hier nicht. Vielleicht wurde bei der Installation ein anderes vergeben.": "Your password does not fit here. Maybe a different one was chosen during the installation."
 };

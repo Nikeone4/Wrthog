@@ -9,6 +9,7 @@ python3 -m http.server 8090 -d files/www >/dev/null 2>&1 & WWW=$!; sleep 1; pyth
 INHALT=1 bash test/up.sh start; sleep 4; python3 test/content.py 2>&1 | grep "FEHLER\|Inhalte:"
 ANDERES=1 bash test/up.sh start; python3 test/live.py anderes 2>&1 | Q | grep "FEHLER\|Prüfungen"
 OHNE_DIENST=1 bash test/up.sh start; python3 test/live.py ohne 2>&1 | Q | grep "FEHLER\|Prüfungen"
+bash test/up.sh start; python3 test/reload.py 2>&1 | Q | grep "FEHLER\|Prüfungen"
 AENDERN=1 bash test/up.sh start; python3 test/advise.py 2>&1 | Q | grep "FEHLER\|Prüfungen"
 AENDERN=1 bash test/up.sh start; python3 test/konfig.py $1 2>&1 | Q | cut -c1-160
 bash test/up.sh stop

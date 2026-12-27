@@ -84,7 +84,7 @@ const VIA = { usteer: 'usteer', dawn: 'DAWN', gateway: () => _('Standard-Gateway
 WH.viaText = (n) => n.via.map((v) => typeof VIA[v] === 'function' ? VIA[v]() : VIA[v] || v).join(', ');
 
 const stateText = (n, i) => {
-	if (n.state === 'login') return _('gefunden, Passwort nötig');
+	if (n.state === 'login') return n.wrong ? _('gefunden, Passwort nötig') : _('Anmeldung abgelaufen');
 	if (n.state === 'found') return _('bereit zum Verbinden');
 	if (n.state === 'down') return _('antwortet nicht');
 	if (n.state === 'seen') return n.via.length ? _('erkannt über {via}', { via: WH.viaText(n) }) : _('erkannt');
@@ -110,6 +110,9 @@ WH.nodeRow = (n, i) => {
 
 WH.sortedNodes = () => Array.from(net.nodes.values()).sort((a, b) => (WH.isRouter(b) ? 1 : 0) - (WH.isRouter(a) ? 1 : 0) || (b.online ? 1 : 0) - (a.online ? 1 : 0) || a.label.localeCompare(b.label));
 
+// waits for nothing but the password that all devices share
+const ready = (n) => n.state === 'found' || (n.state === 'login' && !n.wrong);
+
 const mine = () => WH.sortedNodes().filter((n) => n.state !== 'seen' && n.state !== 'found'), fresh = WH.fresh = () => WH.sortedNodes().filter((n) => n.state === 'login' || n.state === 'found' || (n.state === 'seen' && !n.foreign));
 
 WH.card({
@@ -123,7 +126,7 @@ WH.card({
 	html: () => {
 		const l = fresh();
 
-		return h`${WH.head(_('Neu im Netz erkannt'), l.filter((n) => n.state === 'found').length > 1 ? WH.button(_('Alle verbinden'), { act: 'adopt', kind: 'text' }) : '')}${WH.list(l.map((n) => WH.row({ icon: 'add_circle', tone: 'primary', title: n.label, sub: stateText(n), more: true, act: 'open|node|' + n.id })))}`;
+		return h`${WH.head(_('Neu im Netz erkannt'), l.filter(ready).length > 1 ? WH.button(_('Alle verbinden'), { act: 'adopt', kind: 'text' }) : '')}${WH.list(l.map((n) => WH.row({ icon: 'add_circle', tone: 'primary', title: n.label, sub: stateText(n), more: true, act: 'open|node|' + n.id })))}`;
 	}
 });
 
@@ -199,16 +202,63 @@ WH.nodePart({
 	html: (n) => n.state !== 'found' ? null : h`<div class="panel"><h3>${_('Mit diesem Gerät verbinden?')}</h3><p>${_('Wrthog meldet sich dann mit deinem Passwort bei {addr} an. Bestätige nur Geräte, die dir gehören.', { addr: n.addr })}</p><div class="btns">${WH.button(_('Verbinden'), { act: 'adopt|' + n.id, kind: 'filled' })}</div></div>`
 });
 
-WH.does.adopt = async (id) => {
-	const l = Array.from(net.nodes.values()).filter((n) => n.state === 'found' && (!id || n.id === id)), done = await Promise.all(l.map((n) => WH.adopt(n)));
+const result = (l, done) => WH.say(done.every(Boolean) ? (l.length === 1 ? _('{name} ist verbunden', { name: l[0].label }) : _('{n} Geräte verbunden', { n: l.length })) : _('Ein Gerät braucht ein anderes Passwort oder antwortet nicht.'));
 
-	WH.say(done.every(Boolean) ? (l.length === 1 ? _('{name} ist verbunden', { name: l[0].label }) : _('{n} Geräte verbunden', { n: l.length })) : _('Ein Gerät braucht ein anderes Passwort oder antwortet nicht.'));
+WH.does.adopt = async (id) => {
+	const l = WH.sortedNodes().filter((n) => ready(n) && (!id || n.id === id));
+
+	// signed in from an earlier visit: the password is not kept, so ask for it
+	// once, for all of them together
+	if (!WH.password) return WH.open('signall', id || '');
+
+	result(l, await Promise.all(l.map((n) => WH.adopt(n))));
 	WH.emit('gap');
 };
 
+// the one that was tapped, and all others that were confirmed before
+const waiting = (id) => WH.sortedNodes().filter((n) => ready(n) && (!id || n.id === id || n.state === 'login'));
+
+WH.sheets.signall = (id) => {
+	const l = waiting(id);
+
+	return { title: _('Verbinden'), parts: [
+		{ key: 'f', html: h`<div class="panel"><p>${_('Gib dein Wrthog-Passwort einmal ein. Es gilt für alle Geräte in der Liste. Wrthog merkt sich nur die Anmeldung, nicht das Passwort.')}</p><label class="field">${_('Passwort')}<input id="all-password" type="password" autocomplete="current-password"></label><div class="btns">${WH.button(_('Verbinden'), { act: 'signall|' + id, kind: 'filled' })}</div></div>` },
+		{ key: 'l', html: WH.list(l.map((n) => WH.row({ icon: WH.nodeIcon(n), tone: 'primary', title: n.label, sub: n.addr }))) }
+	] };
+};
+
+let signing = false;
+
+WH.does.signall = async (id) => {
+	const l = waiting(id), field = WH.$('#all-password'), pw = field ? field.value : '';
+
+	if (!pw || !l.length || signing) return;
+	signing = true;
+	try {
+		const done = await Promise.all(l.map((n) => WH.adopt(n, pw).catch(() => false)));
+
+		if (!done.some(Boolean)) return WH.say(_('Das Passwort stimmt nicht.'));
+		WH.password = pw;
+		l.forEach((n, i) => { if (!done[i]) { n.state = 'login'; n.wrong = true; } });
+		field.blur();
+		WH.close();
+		result(l, done);
+		WH.emit('gap');
+	} finally { signing = false; WH.render(); }
+};
+
+document.addEventListener('keydown', (e) => {
+	if (e.key !== 'Enter' || !['all-password', 'node-password'].includes(e.target.id)) return;
+	e.preventDefault();
+
+	const b = e.target.closest('.panel').querySelector('[data-do^="sign"]');
+
+	if (b) b.click();
+});
+
 WH.nodePart({
 	id: 'signin', order: 2,
-	html: (n) => n.state !== 'login' ? null : h`<div class="panel"><h3>${_('Passwort für dieses Gerät')}</h3><p>${_('Hier wurde ein anderes Passwort vergeben als auf dem ersten Gerät.')}</p><label class="field">${_('Passwort')}<input id="node-password" type="password" autocomplete="off"></label><div class="btns">${WH.button(_('Anmelden'), { act: 'signin|' + n.id, kind: 'filled' })}</div></div>`
+	html: (n) => n.state !== 'login' ? null : !n.wrong ? h`<div class="panel"><h3>${_('Anmeldung abgelaufen')}</h3><p>${_('Das passiert nach einem Neustart oder Update dieses Geräts. Das Passwort ist noch dasselbe.')}</p><div class="btns">${WH.button(_('Verbinden'), { act: 'adopt|' + n.id, kind: 'filled' })}</div></div>` : h`<div class="panel"><h3>${_('Passwort für dieses Gerät')}</h3><p>${_('Dein Passwort passt hier nicht. Vielleicht wurde bei der Installation ein anderes vergeben.')}</p><label class="field">${_('Passwort')}<input id="node-password" type="password" autocomplete="off"></label><div class="btns">${WH.button(_('Anmelden'), { act: 'signin|' + n.id, kind: 'filled' })}</div></div>`
 });
 
 WH.does.signin = async (id) => {

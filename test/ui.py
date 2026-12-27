@@ -45,7 +45,7 @@ with sync_playwright() as p:
         g.evaluate("WH.close()");g.click('#nav [data-do="go|home"]');g.wait_for_timeout(400);ok('Empfehlung verschwindet, Vergleich beginnt',g.evaluate("!WH.advised().some(x=>x.want&&x.want.width)") and 'AP-Unten wird gemessen' in T(g))
         ok('keine Skriptfehler',not g.err,g.err[:2])
         g=page(d+'?demo=aps');t=T(g);ok('fremder Router: ohne Internet-Karte','Internet läuft' not in t and 'Geräte im WLAN' in t);ok('fünf Bereiche',len(nav(g))==5,nav(g));g.click('#nav [data-do="go|net"]');g.wait_for_timeout(300);ok('fremder Router im Aufbau','Anbieter-Router' in T(g));g.evaluate("WH.open('client',WH.idOf('10:27:f5:00:00:07'))");g.wait_for_timeout(400);ok('DAWN liefert den Vergleich','Gemessen von DAWN' in T(g,'#sheet'));ok('keine Änderungen möglich',g.locator('[data-do^="again|"]').count()==0);ok('keine Skriptfehler',not g.err,g.err[:2])
-        g=page(d+'?demo=solo');ok('ein Gerät: vier Bereiche',nav(g)==['Übersicht','Netz','Geräte','WLAN'],nav(g));ok('keine Zeitleiste',not g.is_visible('#time'));g.click('#gear');g.wait_for_timeout(300);ok('Suche ausgeschaltet',g.is_disabled('[data-do=scan]'));ok('keine Skriptfehler',not g.err,g.err[:2])
+        g=page(d+'?demo=solo');ok('ein Gerät: vier Bereiche, Verkehr erst mit Messwerten',nav(g)[:4]==['Übersicht','Netz','Geräte','WLAN'] and set(nav(g)[4:])<={'Verkehr'},nav(g));ok('keine Zeitleiste',not g.is_visible('#time'));g.click('#gear');g.wait_for_timeout(300);ok('Suche ausgeschaltet',g.is_disabled('[data-do=scan]'));ok('keine Skriptfehler',not g.err,g.err[:2])
         g=page(d+'?demo=voll','en-US');words=[]
         for q in ['home','net','devices','wifi','traffic','setup']:
             g.evaluate(f"WH.does.go('{q}')");g.wait_for_timeout(300);words.append(T(g))

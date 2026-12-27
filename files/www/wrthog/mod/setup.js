@@ -15,7 +15,7 @@ WH.page({ id: 'setup', order: 99, hidden: true, icon: 'settings', title: () => _
 
 const about = (n) => n.state === 'ok'
 	? [n.board.release && 'OpenWrt ' + n.board.release.version, n.helper ? 'Wrthog ' + n.helper.version : _('ohne Zusatzdienst')].filter(Boolean).join(', ')
-	: n.state === 'login' ? _('gefunden, Passwort nötig') : n.state === 'found' ? _('bereit zum Verbinden') : n.state === 'down' ? _('antwortet nicht') : _('erkannt über {via}', { via: WH.viaText(n) });
+	: n.state === 'login' ? n.wrong ? _('gefunden, Passwort nötig') : _('Anmeldung abgelaufen') : n.state === 'found' ? _('bereit zum Verbinden') : n.state === 'down' ? _('antwortet nicht') : _('erkannt über {via}', { via: WH.viaText(n) });
 
 WH.card({
 	page: 'setup', id: 'devices', order: 10,
