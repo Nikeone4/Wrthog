@@ -32,6 +32,8 @@ WH.module({
 	}
 });
 
+WH.on('parts', (n) => { if (!n.helper.caps.nlbwmon) { n.apps = null; if (WH.appsBy === n.id) WH.appsBy = null; } });
+
 const apps = () => { const n = WH.appsBy && WH.node(WH.appsBy); return n ? n.apps : null; };
 const nice = (k) => k === '*' ? _('Übriges') : k;
 

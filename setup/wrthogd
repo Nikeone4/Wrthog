@@ -7,8 +7,12 @@
 //   discovery  finds other Wrthog devices through whatever is present here
 //   relay      forwards requests to those devices, so one address is enough
 //   services   state of adblock, banIP, WireGuard and others, faults in the log
-//   access     no internet for a device, for a while or at night
-//   content    which services the internet is used for, only if switched on
+//
+// and three parts in /usr/share/wrthog that are only loaded where they are of use:
+//
+//   traffic    amounts per device, where nlbwmon is installed
+//   access     no internet for a device, for a while or at night, on a router
+//   content    which services the internet is used for, on a router, only if switched on
 //
 // Everything is optional: a source that does not exist on this device is
 // skipped. Needs ucode with the modules fs, ubus, uci and uloop.
@@ -20,7 +24,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -80,6 +84,8 @@ function meminfo() {
 
 // ---------------------------------------------------------- configuration
 
+const ROLES = { router: 1, ap: 1, server: 1 };
+
 let conf = {};
 
 function loadConfig() {
@@ -100,7 +106,9 @@ function loadConfig() {
 		discovery: main.discovery != '0',
 		ping: main.ping || 'auto',
 		history: main.history || 'auto',
-		content: main.content == '1'
+		content: main.content == '1',
+		role: main.role in ROLES ? main.role : 'auto',
+		off: type(main.off) == 'array' ? main.off : main.off ? [ main.off ] : []
 	};
 }
 
@@ -165,22 +173,6 @@ const which = (name) => {
 	return null;
 };
 
-function capabilities() {
-	return {
-		iwinfo: has('iwinfo'),
-		hostapd: length(objects('hostapd.')) > 0,
-		usteer: has('usteer'),
-		dawn: has('dawn'),
-		umdns: has('umdns'),
-		mwan3: has('mwan3'),
-		lldp: which('lldpcli') != null,
-		nlbwmon: which('nlbw') != null,
-		netifyd: which('netifyd') != null,
-		content: conf.content,
-		nft: which('nft') != null
-	};
-}
-
 function interfaces() {
 	return call('network.interface', 'dump')?.interface || [];
 }
@@ -227,6 +219,144 @@ function ownAddresses() {
 				push(r, { addr: a.address, mask: a.mask, dev: i.l3_device || i.device, wan: !!length(filter(i.route || [], x => x.target == '0.0.0.0' && !x.mask)) });
 
 	return r;
+}
+
+// ------------------------------------------------------------------ parts
+//
+// What suits this device? /usr/share/wrthog/parts says what every part needs:
+// a role, free memory, a version of OpenWrt and packages. The installer reads
+// the same list. A part that is not wanted here is never even loaded.
+
+const LIB = '/usr/share/wrthog';
+const SWITCH = { traffic: 1, access: 1, content: 1 };
+const PROGRAM = { nlbwmon: 'nlbw', netifyd: 'netifyd', nftables: 'nft' };
+const RELEASE = match(fs.readfile('/etc/openwrt_release') || '', /DISTRIB_RELEASE='([0-9]+)\./)?.[1];
+
+let RULES = {}, loaded = {}, broken = {}, sockets = null;
+
+for (let l in split(fs.readfile(`${LIB}/parts`) || '', '\n')) {
+	let f = match(l, /^([a-z]+) +([a-z]+) +([0-9]+) +([0-9]+) +([0-9]+) +([^ ]+)/);
+
+	if (f)
+		RULES[f[1]] = { role: f[2], ram: +f[3], flash: +f[4], release: +f[5], packages: f[6] == '-' ? [] : split(f[6], ',') };
+}
+
+// A person has the last word, otherwise the routes tell. A line that is down
+// for a while does not turn a router into something else.
+let routed = false;
+
+function isRouter() {
+	routed ||= uplinks().router;
+
+	return conf.role == 'auto' ? routed : conf.role == 'router';
+}
+
+function role() {
+	if (conf.role != 'auto')
+		return conf.role;
+
+	return isRouter() ? 'router' : length(fs.glob('/sys/class/ieee80211/*')) || (meminfo().MemTotal || 0) < 262144 ? 'ap' : 'server';
+}
+
+function installed(name) {
+	if (name == 'ucode-mod-socket') {
+		if (sockets == null)
+			try { sockets = require('socket') != null; } catch (e) { sockets = false; }
+
+		return sockets;
+	}
+
+	return which(PROGRAM[name] || name) != null;
+}
+
+const wanted = (id) => index(conf.off, id) < 0 && (id != 'content' || conf.content);
+
+// on, off, or what stands in the way: role, release, package, memory, broken
+function partState(id) {
+	let r = RULES[id];
+
+	if (!r)
+		return { state: 'broken' };
+
+	// the content analysis was always a decision of a person, that one counts
+	if (r.role == 'router' && !isRouter() && !(id == 'content' && conf.content))
+		return { state: 'role' };
+
+	if (RELEASE && +RELEASE < r.release)
+		return { state: 'release', need: r.release, have: +RELEASE };
+
+	let lack = filter(r.packages, p => !installed(p));
+
+	if (length(lack))
+		return { state: 'package', lack };
+
+	if (broken[id] || !fs.access(`${LIB}/${id}.uc`))
+		return { state: 'broken' };
+
+	if (wanted(id))
+		return { state: 'on' };
+
+	let free = int((meminfo().MemAvailable || 0) / 1024);
+
+	return free < r.ram ? { state: 'memory', need: r.ram, have: free } : { state: 'off' };
+}
+
+function partsTable() {
+	let r = {}, st = fs.statvfs ? fs.statvfs('/overlay') || fs.statvfs('/') : null, m = meminfo();
+
+	for (let id in SWITCH)
+		r[id] = partState(id);
+
+	r.ui = { state: fs.access('/www/wrthog/core.js') ? 'on' : 'installer', need: RULES.ui?.flash };
+
+	return {
+		role: role(), chosen: conf.role != 'auto', routes: uplinks().router, list: r,
+		ram: int((m.MemAvailable || 0) / 1024), flash: st?.blocks ? int(st.bavail * (st.frsize || st.bsize) / 1024) : null
+	};
+}
+
+const world = { fs, uloop, cursor, run, which, parse, meminfo, interfaces, uplinks, loadConfig, TMP, conf: () => conf };
+
+// The part itself, or nothing if it is off or cannot work here.
+function part(id) {
+	if (partState(id).state != 'on')
+		return null;
+
+	if (!loaded[id])
+		try { loaded[id] = loadfile(`${LIB}/${id}.uc`)()(world); }
+		catch (e) {
+			broken[id] = true;
+			warn(`wrthogd: part "${id}" does not start: ${e.message}\n`);
+
+			return null;
+		}
+
+	return loaded[id];
+}
+
+// "a?.b()" calls nothing at all in older versions of ucode and fails there
+function tell(id, what, ...args) {
+	let p = part(id);
+
+	return p ? p[what](...args) : null;
+}
+
+const accessTable = () => tell('access', 'table') || { can: false, now: [], list: {} };
+
+function capabilities() {
+	return {
+		iwinfo: has('iwinfo'),
+		hostapd: length(objects('hostapd.')) > 0,
+		usteer: has('usteer'),
+		dawn: has('dawn'),
+		umdns: has('umdns'),
+		mwan3: has('mwan3'),
+		lldp: which('lldpcli') != null,
+		nlbwmon: partState('traffic').state == 'on',
+		netifyd: which('netifyd') != null,
+		content: partState('content').state == 'on',
+		nft: which('nft') != null
+	};
 }
 
 // ---------------------------------------------------------------- history
@@ -1012,436 +1142,6 @@ function networks() {
 	return r;
 }
 
-// --------------------------------------------------------------- traffic
-
-let traffic = null, trafficAt = 0;
-
-function trafficTable(s) {
-	let j = parse(s || ''), col = {}, r = {}, n = 0;
-
-	if (!j?.data)
-		return null;
-
-	for (let c in j.columns)
-		col[c] = n++;
-
-	for (let row in j.data) {
-		let mac = lc(row[col.mac]), app = row[col.layer7] || (row[col.port] ? `${row[col.proto]} ${row[col.port]}` : row[col.proto]), m = r[mac] ??= {}, e = m[app] ??= [ 0, 0 ];
-
-		e[0] += row[col.rx_bytes];
-		e[1] += row[col.tx_bytes];
-	}
-
-	// the biggest dozen per device is enough for a picture
-	for (let mac, m in r) {
-		let names = sort(keys(m), (a, b) => m[b][0] + m[b][1] - m[a][0] - m[a][1]);
-
-		for (let i = 12; i < length(names); i++) {
-			let rest = m['*'] ??= [ 0, 0 ];
-
-			rest[0] += m[names[i]][0];
-			rest[1] += m[names[i]][1];
-			delete m[names[i]];
-		}
-	}
-
-	return r;
-}
-
-// --------------------------------------------------------------- content
-//
-// netifyd (a package of OpenWrt) recognises the service behind a connection
-// and tells it on a socket. This adds up bytes per device, service and hour.
-// Server names are only used to find the service and never kept. Networks for
-// guests and devices that you excluded are not looked at.
-
-const SOCK = '/var/run/netifyd/netifyd.sock';
-const HOURS = 24;
-
-// nobody else's business: such traffic only counts as "something else"
-const PRIVATE = /adult|porn|dating|health|medic|gambl|relig|politic|sexual/;
-
-let usage = {}, kinds = {}, flows = {}, flowCount = 0, sock, sockFd, rest = '', netify = {}, names = null, contentSince = 0, guest = {};
-
-function loadNames() {
-	let list = parse(fs.readfile('/www/wrthog/services.json') || '') || {};
-
-	names = {};
-
-	for (let name, s in list) {
-		kinds[name] = s[0];
-
-		for (let d in s[1])
-			names[d] = name;
-
-		for (let a in s[2])
-			names['netify.' + a] = name;
-	}
-
-	// netifyd's own list of kinds: number -> word
-	netify = {};
-
-	for (let word, id in parse(fs.readfile('/etc/netify.d/netify-categories.json') || '')?.application_tag_index || {})
-		netify[id] = word;
-}
-
-function byHost(host) {
-	let p = split(lc(host || ''), '.');
-
-	for (let i = 0; i < length(p) - 1; i++) {
-		let name = names[join('.', slice(p, i))];
-
-		if (name)
-			return name;
-	}
-
-	return null;
-}
-
-function serviceOf(f) {
-	let app = f.detected_application_name || '', word = netify[f.category?.application] || '', name;
-
-	if (match(word, PRIVATE))
-		return '*';
-
-	name = byHost(f.host_server_name || f.dns_host_name) || names[app];
-
-	if (name)
-		return name;
-
-	// known to netifyd only: "netify.some-service" becomes "Some Service"
-	if (substr(app, 0, 7) == 'netify.') {
-		name = join(' ', map(split(substr(app, 7), '-'), w => uc(substr(w, 0, 1)) + substr(w, 1)));
-		kinds[name] ??= word || 'web';
-
-		return name;
-	}
-
-	let p = f.detected_protocol_name || '';
-
-	if (p == '' || match(p, /^(Unknown|HTTP|HTTP\/S|TLS|QUIC|SSL|TODO)$/i))
-		return '*';
-
-	kinds[p] ??= 'net';
-
-	return p;
-}
-
-function isGuest(dev) {
-	if (!(dev in guest)) {
-		guest[dev] = !!match(dev, /guest|gast/i);
-
-		for (let i in interfaces())
-			if ((i.l3_device == dev || i.device == dev) && match(i.interface, /guest|gast/i))
-				guest[dev] = true;
-	}
-
-	return guest[dev];
-}
-
-function count(e, down, up) {
-	let hour = int(time() / 3600), h = usage[hour];
-
-	if (!h) {
-		h = usage[hour] = {};
-		guest = {};
-
-		for (let k in keys(usage))
-			if (+k <= hour - HOURS || +k > hour)
-				delete usage[k];
-	}
-
-	if (!h[e.mac] && length(h) >= 250)
-		return;
-
-	let m = h[e.mac] ??= {}, x = m[e.name] || length(m) < 40 ? (m[e.name] ??= [ 0, 0 ]) : (m['*'] ??= [ 0, 0 ]);
-
-	x[0] += down;
-	x[1] += up;
-}
-
-function flowEvent(j) {
-	let f = j.flow, id = f?.digest, e;
-
-	if (!id || !j.internal)
-		return;
-
-	if (j.type == 'flow') {
-		let mac = lc(f.local_mac || '');
-
-		if (f.other_type != 'remote' || !match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/) || isGuest(j.interface) || conf.labels[replace(mac, /:/g, '')]?.skip) {
-			if (flows[id]) {
-				delete flows[id];
-				flowCount--;
-			}
-
-			return;
-		}
-
-		e = flows[id];
-
-		if (e)
-			e.name = serviceOf(f);
-		else if (flowCount < 20000) {
-			flows[id] = { mac, name: serviceOf(f), down: 0, up: 0, sum: 0 };
-			flowCount++;
-		}
-
-		return;
-	}
-
-	e = flows[id];
-
-	if (!e || (j.type != 'flow_stats' && j.type != 'flow_purge'))
-		return;
-
-	// "local" and "other" are what was sent since the last message, "total" is
-	// everything so far. The total decides, the other two give the direction.
-	let up = +(f.local_bytes || 0), down = +(f.other_bytes || 0), sum = +(f.total_bytes || 0), grow = sum > 0 ? sum - e.sum : up + down;
-
-	if (grow > 0) {
-		if (up + down <= 0) {
-			up = e.up;
-			down = e.up + e.down > 0 ? e.down : 1;
-		}
-
-		let k = grow * 1.0 / (up + down);
-
-		up = int(up * k);
-		down = int(down * k);
-		e.up += up;
-		e.down += down;
-		e.sum = sum > 0 ? sum : e.sum + grow;
-		count(e, down, up);
-	}
-
-	if (j.type == 'flow_purge') {
-		delete flows[id];
-		flowCount--;
-	}
-}
-
-function contentStop() {
-	if (sockFd)
-		sockFd.delete();
-
-	if (sock)
-		sock.close();
-
-	sock = sockFd = null;
-	rest = '';
-	flows = {};
-	flowCount = 0;
-}
-
-function contentStart() {
-	if (!conf.content || sock || !fs.stat(SOCK))
-		return;
-
-	let mod;
-
-	try { mod = require('socket'); } catch (e) { return; }
-
-	sock = mod.connect(SOCK);
-
-	if (!sock)
-		return;
-
-	loadNames();
-	contentSince ||= time();
-
-	sockFd = uloop.handle(sock, () => {
-		// a few pieces at a time, so that a busy line cannot block the rest
-		for (let i = 0; i < 32; i++) {
-			let s = sock.recv(16384, mod.MSG_DONTWAIT);
-
-			if (s == null)
-				return;
-
-			if (s == '')
-				return contentStop();
-
-			let lines = split(rest + s, '\n');
-
-			rest = pop(lines);
-
-			if (length(rest) > 1048576)
-				rest = '';
-
-			for (let l in lines)
-				if (index(l, '"flow') > 0) {
-					let j = parse(l);
-
-					if (type(j) == 'object')
-						flowEvent(j);
-				}
-		}
-	}, uloop.ULOOP_READ);
-}
-
-// netifyd needs more memory the more connections there are. The router comes
-// first: before it runs out of memory, netifyd starts over.
-let contentMem = null, contentBrake = 0, brakes = 0;
-
-function contentWatch() {
-	if (!conf.content || !which('netifyd'))
-		return;
-
-	run([ 'pidof', 'netifyd' ], (code, s) => {
-		let pid = match(s || '', /[0-9]+/)?.[0], m = pid ? match(fs.readfile(`/proc/${pid}/status`) || '', /VmRSS:[^0-9]*([0-9]+)/) : null;
-
-		contentMem = m ? int(+m[1] / 1024) : null;
-
-		let info = meminfo(), total = (info.MemTotal || 0) / 1024, free = (info.MemAvailable || 0) / 1024;
-
-		if (contentMem > 48 && (free < 32 || free < total * 0.1) && time() - contentBrake > 900) {
-			contentBrake = time();
-			brakes++;
-			warn(`wrthogd: ${int(free)} MB of memory left, netifyd uses ${contentMem} MB and is restarted\n`);
-			run([ '/etc/init.d/netifyd', brakes < 4 ? 'restart' : 'stop' ], () => 0, true);
-		}
-	});
-}
-
-// the last hours added up, and every hour by service for a picture
-function contentTable(hours) {
-	let start = int(time() / 3600) - hours, use = {}, by = {}, all = {}, used = {};
-
-	for (let hour, h in usage) {
-		if (+hour <= start)
-			continue;
-
-		let b = by[hour] = {};
-
-		for (let mac, m in h)
-			for (let name, x in m) {
-				let e = (use[mac] ??= {})[name] ??= [ 0, 0 ];
-
-				e[0] += x[0];
-				e[1] += x[1];
-				b[name] = (b[name] || 0) + x[0] + x[1];
-				used[name] = true;
-			}
-	}
-
-	for (let name in used)
-		all[name] = kinds[name] || 'web';
-
-	return { available: which('netifyd') != null, wanted: conf.content, on: sock != null, since: contentSince, hours, mem: contentMem, brakes, kinds: all, use, by, skip: filter(keys(conf.labels), k => conf.labels[k].skip) };
-}
-
-{
-	let old = parse(fs.readfile(`${TMP}/content.json`) || '');
-
-	fs.unlink(`${TMP}/content.json`);
-
-	if (conf.content && old?.usage) {
-		usage = old.usage;
-		kinds = old.kinds || {};
-		contentSince = old.since || 0;
-	}
-}
-
-// ---------------------------------------------------------------- access
-//
-// A device without internet: an own nftables table drops what it sends to the
-// uplinks. Everything at home keeps working, the firewall of OpenWrt is not
-// touched, and the table is gone when nobody is paused.
-
-const MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
-let applied = '', paused = [];
-
-const canBlock = () => which('nft') != null && uplinks().router;
-
-function atNight(bed) {
-	let m = match(bed || '', /^([0-9]+):([0-9]+)-([0-9]+):([0-9]+)$/);
-
-	if (!m)
-		return false;
-
-	let t = localtime(), now = t.hour * 60 + t.min, start = +m[1] * 60 + +m[2], to = +m[3] * 60 + +m[4];
-
-	return start <= to ? now >= start && now < to : now >= start || now < to;
-}
-
-function accessApply(done) {
-	let macs = [], old = [], end = (ok) => { if (done) done(ok); };
-
-	for (let key, l in conf.labels) {
-		if (!match(key, /^[0-9a-f]{12}$/) || (!l.pause && !l.bed))
-			continue;
-
-		if (+l.pause > 1 && +l.pause <= time())
-			push(old, key);
-		else if (l.pause) {
-			push(macs, key);
-			continue;
-		}
-
-		if (atNight(l.bed))
-			push(macs, key);
-	}
-
-	// a pause that is over
-	if (length(old)) {
-		let c = cursor();
-
-		c.load('wrthog');
-
-		for (let key in old) {
-			c.delete('wrthog', key, 'pause');
-			conf.labels[key].pause = '';
-		}
-
-		c.commit('wrthog');
-	}
-
-	if (!which('nft') || (!length(macs) && applied == ''))
-		return end(true);
-
-	let up = uplinks(), devs = up.router ? uniq(map(up.wan, w => w.dev)) : [], rules = 'table inet wrthog\ndelete table inet wrthog\n';
-
-	if (length(macs) && length(devs))
-		rules += `table inet wrthog {
-	set stop { type ether_addr; elements = { ${join(', ', map(macs, k => replace(k, /(..)(..)(..)(..)(..)(..)/, '$1:$2:$3:$4:$5:$6')))} } }
-	chain forward {
-		type filter hook forward priority filter - 5; policy accept;
-		oifname { ${join(', ', map(devs, d => `"${d}"`))} } ether saddr @stop counter reject with icmpx admin-prohibited
-	}
-}
-`;
-
-	let load = () => {
-		fs.writefile(`${TMP}/access.nft`, rules);
-		run([ 'nft', '-f', `${TMP}/access.nft` ], (code) => {
-			if (code == 0) {
-				applied = length(macs) ? rules : '';
-				paused = macs;
-			}
-			else
-				warn('wrthogd: nftables refused the table for paused devices\n');
-
-			end(code == 0);
-		}, true);
-	};
-
-	if (applied != rules)
-		return load();
-
-	// somebody may have emptied the whole firewall
-	run([ 'nft', 'list', 'table', 'inet', 'wrthog' ], (code) => code == 0 ? end(true) : load());
-}
-
-function accessTable() {
-	let list = {};
-
-	for (let key, l in conf.labels)
-		if (l.pause || l.bed)
-			list[key] = { pause: l.pause, bed: l.bed };
-
-	return { can: canBlock(), now: paused, list };
-}
-
 // -------------------------------------------------------------- services
 //
 // Well-known services of OpenWrt: are they there, do they run, what do they
@@ -1719,7 +1419,7 @@ const service = {
 			return req.reply({
 				api: API, version: VERSION, id: NODE.id, time: time(), step: STEP, keep: KEEP, have: hist.n,
 				host: b.hostname, cpus: CPUS, router: up.router, wan: map(up.wan, w => w.name),
-				caps: capabilities(), labels: conf.labels, addr: map(ownAddresses(), a => a.addr),
+				caps: capabilities(), parts: partsTable(), labels: conf.labels, addr: map(ownAddresses(), a => a.addr),
 				extra: map(fs.glob('/www/wrthog/extra/*.js'), f => replace(f, /^.*\//, ''))
 			});
 		}
@@ -1775,71 +1475,97 @@ const service = {
 	traffic: {
 		args: { ...S },
 		call: (req) => {
-			if (!which('nlbw'))
-				return req.reply({ available: false });
+			let t = part('traffic');
 
-			if (traffic && time() - trafficAt < 60)
-				return req.reply({ available: true, hosts: traffic });
-
-			req.defer();
-			run([ 'nlbw', '-c', 'json', '-g', 'mac,layer7' ], (code, s) => {
-				traffic = trafficTable(s) || traffic || {};
-				trafficAt = time();
-				req.reply({ available: true, hosts: traffic });
-			});
+			return t ? t.table(req) : req.reply({ available: false });
 		}
 	},
 
 	content: {
 		args: { hours: 0, ...S },
-		call: (req) => req.reply(contentTable(clamp(req.args.hours || HOURS, 1, HOURS)))
+		call: (req) => req.reply(tell('content', 'table', clamp(req.args.hours || 24, 1, 24)) || { available: which('netifyd') != null, wanted: false, on: false, hours: 24, kinds: {}, use: {}, by: {}, skip: [] })
 	},
 
-	// forget everything that was counted, or stop looking at one device
 	forget: {
 		args: { mac: '', skip: false, ...S },
 		call: (req) => {
-			let mac = lc(req.args.mac || '');
+			let c = part('content');
 
-			if (mac == '') {
-				usage = {};
-				contentSince = time();
+			return c ? c.forget(req) : req.reply({ error: 'off' });
+		}
+	},
 
-				return req.reply({ ok: true });
-			}
+	access: {
+		args: { mac: '', pause: '', bed: '', ...S },
+		call: (req) => {
+			let a = part('access');
 
-			if (!match(mac, /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/))
+			return a ? a.set(req) : req.reply({ error: 'no router' });
+		}
+	},
+
+	// switch a part on or off. It never installs anything.
+	part: {
+		args: { id: '', on: false, ...S },
+		call: (req) => {
+			let id = req.args.id, on = req.args.on, c = cursor();
+
+			if (!(id in SWITCH) || type(on) != 'bool')
 				return req.reply({ error: 'invalid' });
 
-			let c = cursor(), key = replace(mac, /:/g, '');
+			let was = partState(id).state;
+
+			if (was != 'on' && was != 'off')
+				return req.reply({ error: was, ...partsTable() });
+
+			if ((was == 'on') == on)
+				return req.reply({ ok: true, ...partsTable() });
+
+			// nothing may leave the house: netifyd's own upload has to be off
+			if (id == 'content' && on && match(fs.readfile('/etc/netifyd.conf') || '', /(^|\n) *enable_sink *= *yes/))
+				return req.reply({ error: 'sink', ...partsTable() });
+
+			if (!on && loaded[id]?.stop)
+				loaded[id].stop();
 
 			c.load('wrthog');
 
-			if (req.args.skip) {
-				if (!c.get('wrthog', key))
-					c.set('wrthog', key, 'label');
+			if (!c.get('wrthog', 'main'))
+				c.set('wrthog', 'main', 'wrthog');
 
-				c.set('wrthog', key, 'skip', '1');
-			}
-			else {
-				c.delete('wrthog', key, 'skip');
-			}
+			let off = filter(conf.off, x => x != id);
+
+			if (id == 'content')
+				c.set('wrthog', 'main', 'content', on ? '1' : '0');
+			else if (!on)
+				push(off, id);
+
+			if (length(off))
+				c.set('wrthog', 'main', 'off', off);
+			else
+				c.delete('wrthog', 'main', 'off');
 
 			c.commit('wrthog');
 			loadConfig();
+			servicesAt = 0;
 
-			if (req.args.skip) {
-				for (let hour, h in usage)
-					delete h[mac];
+			if (id == 'access')
+				tell('access', 'apply');
 
-				for (let id in keys(flows))
-					if (flows[id].mac == mac) {
-						delete flows[id];
-						flowCount--;
-					}
+			// netifyd is only there for this and is what needs the memory
+			if (id == 'content' && fs.access('/etc/init.d/netifyd', 'x')) {
+				req.defer();
+
+				return run([ '/etc/init.d/netifyd', on ? 'enable' : 'disable' ], () => run([ '/etc/init.d/netifyd', on ? 'start' : 'stop' ], () => {
+					tell('content', 'start');
+					req.reply({ ok: true, ...partsTable() });
+				}, true), true);
 			}
 
-			return req.reply({ ok: true, labels: conf.labels });
+			if (id == 'content')
+				tell('content', 'start');
+
+			return req.reply({ ok: true, ...partsTable() });
 		}
 	},
 
@@ -1943,46 +1669,6 @@ const service = {
 		}
 	},
 
-	access: {
-		args: { mac: '', pause: '', bed: '', ...S },
-		call: (req) => {
-			let list = split(lc(req.args.mac || ''), ','), pause = req.args.pause, bed = req.args.bed, c = cursor();
-
-			if (!canBlock())
-				return req.reply({ error: 'no router' });
-
-			if (list[0] == '')
-				return req.reply(accessTable());
-
-			if (length(filter(list, m => !match(m, MAC))) || length(list) > 100 || (pause != null && !match(pause, /^(on|off|[0-9]{1,4})$/)) || (bed != null && !match(bed, /^(off|[0-2][0-9]:[0-5][0-9]-[0-2][0-9]:[0-5][0-9])$/)))
-				return req.reply({ error: 'invalid' });
-
-			c.load('wrthog');
-
-			for (let mac in list) {
-				let key = replace(mac, /:/g, '');
-
-				if (!c.get('wrthog', key))
-					c.set('wrthog', key, 'label');
-
-				if (pause == 'off')
-					c.delete('wrthog', key, 'pause');
-				else if (pause != null)
-					c.set('wrthog', key, 'pause', pause == 'on' ? '1' : `${time() + +pause * 60}`);
-
-				if (bed == 'off')
-					c.delete('wrthog', key, 'bed');
-				else if (bed != null)
-					c.set('wrthog', key, 'bed', bed);
-			}
-
-			c.commit('wrthog');
-			loadConfig();
-			req.defer();
-			accessApply((ok) => req.reply({ ok, ...accessTable() }));
-		}
-	},
-
 	relay: {
 		args: { addr: '', body: '', ...S },
 		call: (req) => {
@@ -2083,6 +1769,10 @@ if (!bus.publish('wrthog', service)) {
 
 let sampler, finder;
 
+// switched off while a break was running, by hand and with a restart
+if (index(conf.off, 'access') >= 0 && which('nft'))
+	run([ 'nft', 'delete', 'table', 'inet', 'wrthog' ], () => 0);
+
 sampler = uloop.timer(500, () => {
 	sample();
 	sampler.set((STEP - time() % STEP) * 1000 + 200);
@@ -2090,9 +1780,9 @@ sampler = uloop.timer(500, () => {
 
 finder = uloop.timer(1500, () => {
 	discover();
-	contentStart();
-	contentWatch();
-	accessApply();
+	tell('content', 'start');
+	tell('content', 'watch');
+	tell('access', 'apply');
 	resumeDue();
 	finder.set(60000);
 });
@@ -2106,12 +1796,11 @@ if (uloop.signal)
 
 			fs.writefile(`${TMP}/trace.json`, sprintf('%J', trace));
 
-			if (length(usage))
-				fs.writefile(`${TMP}/content.json`, sprintf('%J', { since: contentSince, kinds, usage }));
-
 			// Everything is saved. ucode sometimes frees memory twice while it
 			// cleans up at the end, so leave without the cleaning.
-			contentStop();
+			if (loaded.content)
+				loaded.content.save();
+
 			system(`kill -9 ${fs.readlink('/proc/self')}`);
 			uloop.end();
 		});

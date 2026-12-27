@@ -196,7 +196,7 @@ const NEXT = K === 'voll' ? WH.version.replace(/\d+$/, (x) => +x + 1) : WH.versi
 const SVC = { router: { adblock: { boot: true, run: null, state: 'enabled', blocked: 118432, feeds: ['adguard', 'certpl', 'hagezi'], last: '2026-12-27 04:10:07', wanted: true }, banip: { boot: true, run: true, state: 'active', blocked: 41207, feeds: ['turris', 'debl'], last: '2026-12-27 04:12:31', wanted: true }, sqm: { boot: true, run: null, wanted: true, lines: [{ dev: 'eth1', down: 900000, up: 450000 }] }, ddns: { boot: true, run: true, wanted: true, hosts: [{ name: 'zuhause.example.org', ago: 5400, bad: false }] }, nlbwmon: { boot: true, run: true }, netifyd: { boot: true, run: true }, miniupnpd: { boot: false, run: null } } };
 const BREAK = K === 'voll' && P[8] ? { [WH.idOf(P[8].mac)]: { pause: '', bed: '20:30-07:00' } } : {};
 const asleep = (bed) => { const m = /(\d+):(\d+)-(\d+):(\d+)/.exec(bed); if (!m) return false; const t = new Date(), now = t.getHours() * 60 + t.getMinutes(), a = +m[1] * 60 + +m[2], b = +m[3] * 60 + +m[4]; return a <= b ? now >= a && now < b : now >= a || now < b; };
-const accessOf = (d) => ({ can: K === 'voll' && !!d.router, now: d.router ? Object.keys(BREAK).filter((k) => BREAK[k].pause || asleep(BREAK[k].bed)) : [], list: d.router ? BREAK : {} });
+const accessOf = (d) => ({ can: K === 'voll' && !!d.router && !(d.off || []).includes('access'), now: d.router ? Object.keys(BREAK).filter((k) => BREAK[k].pause || asleep(BREAK[k].bed)) : [], list: d.router ? BREAK : {} });
 
 const without = [];
 let wiped = 0;
@@ -221,11 +221,18 @@ function offers(d) {
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S } : {}) };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S, part: { ubus_rpc_session: 'string', id: 'string', on: 'boolean' } } : {}) };
 	return o;
 }
 
 const memory = (d) => { const total = 254504960, free = total * (1 - d.ram / 100); return { total, free: free * 0.9, available: free }; };
+
+// what suits the example devices: the one in the garden has no room for the interface
+const partsOf = (d) => {
+	const off = d.off || [], r = !!d.router && K === 'voll', is = (k) => r ? { state: off.includes(k) ? 'off' : 'on' } : null;
+
+	return { role: d.router ? 'router' : 'ap', chosen: true, routes: !!d.router, ram: Math.round(memory(d).available / 1048576), flash: d.key === 'garten' ? 410 : 16384, list: { traffic: is('traffic') || { state: 'package', lack: ['nlbwmon'] }, access: is('access') || { state: 'role' }, content: is('content') || { state: 'role' }, ui: { state: d.key === 'garten' ? 'installer' : 'on', need: 700 } } };
+};
 
 const A = {
 	'system.board': (d) => ({ kernel: d.version === '25.12.6' ? '6.12.112' : '6.6.110', hostname: d.host, model: d.model, release: { distribution: 'OpenWrt', version: d.version } }),
@@ -266,7 +273,7 @@ const A = {
 	'dawn.get_network': () => { const o = {}; for (const x of aps) for (const r of Object.keys(x.radios)) { const e = o[bssid(x, r).toUpperCase()] = { channel: x.radios[r][1], freq: freq(x.radios[r]), hostname: x.host, iface: r }; P.forEach((p) => { if (p.ap === x && (p.band === 2) === (r === 'phy0-ap0')) e[p.mac.toUpperCase()] = { signal: p.s }; }); } return { [named('Zuhause')]: o }; },
 	'dawn.get_hearing_map': () => { const o = {}; P.forEach((p) => { if (p.ap) { const e = o[p.mac.toUpperCase()] = {}; aps.forEach((x) => { e[bssid(x, p.band === 2 ? 'phy0-ap0' : 'phy1-ap0').toUpperCase()] = { signal: p.ap === x ? p.s : Math.round(hears(p, x.col, p.room, Date.now() / MIN)) }; }); } }); return { [named('Zuhause')]: o }; },
 	'luci-rpc.getHostHints': () => { const o = {}; P.forEach((p) => { o[p.mac.toUpperCase()] = { ipaddrs: [p.ip], name: p.name }; }); if (K !== 'solo') WIRED.forEach((w) => { o[w[1].toUpperCase()] = { ipaddrs: [w[4]], name: named(w[0]) }; }); devs.forEach((d) => { o[(d.mac + '01').toUpperCase()] = { ipaddrs: [d.addr], name: d.host }; }); return o; },
-	'wrthog.info': (d) => ({ api: 1, version: WH.version, id: d.id, time: Math.floor(Date.now() / 1000), step: 60, host: d.host, cpus: 4, router: !!d.router, caps: { nlbwmon: K === 'voll' && !!d.router, netifyd: K === 'voll' && !!d.router, content: K === 'voll' && !!d.router }, labels: LABELS, addr: [d.addr] }),
+	'wrthog.info': (d) => ({ api: 1, version: WH.version, id: d.id, time: Math.floor(Date.now() / 1000), step: 60, host: d.host, cpus: 4, router: !!d.router, keep: d.router ? 1440 : 720, caps: { nlbwmon: partsOf(d).list.traffic.state === 'on', netifyd: K === 'voll' && !!d.router, content: partsOf(d).list.content.state === 'on' }, parts: partsOf(d), labels: LABELS, addr: [d.addr] }),
 	'wrthog.nodes': () => {
 		const left = Math.max(0, Math.round((scanUntil - Date.now()) / 6000 * 254)), l = devs.filter((d) => d !== entry).map((d) => ({ addr: d.addr, ok: !d.silent, wrt: !d.foreign, id: d.silent ? null : d.id, version: d.silent ? null : WH.version, name: d.host, via: d.foreign || (d.router && K === 'voll') ? ['gateway'] : d.silent ? ['usteer'] : ['usteer', 'mdns'] }));
 
@@ -313,7 +320,7 @@ const A = {
 	},
 	'umdns.update': () => ({}),
 	'wrthog.traffic': (d) => {
-		if (!d.router || K !== 'voll') return { available: false };
+		if (partsOf(d).list.traffic.state !== 'on' || !d.router || K !== 'voll') return { available: false };
 
 		const o = {}, part = { phone: { QUIC: 0.55, HTTPS: 0.38, IMAPS: 0.02, DNS: 0.01 }, tablet: { QUIC: 0.7, HTTPS: 0.3 }, work: { HTTPS: 0.6, 'UDP 3478': 0.25, SSH: 0.05, QUIC: 0.1 }, school: { HTTPS: 0.7, QUIC: 0.3 }, games: { HTTPS: 0.9, 'UDP 45000': 0.1 }, music: { HTTPS: 1 }, cam: { HTTPS: 0.6, 'UDP 32100': 0.4 }, iot: { MQTT: 0.5, HTTPS: 0.4, NTP: 0.1 } }, size = { phone: 38, tablet: 52, work: 41, school: 17, games: 63, music: 9, cam: 1.5, iot: 0.05 };
 		const add = (mac, gb, x, up) => { o[mac] = {}; Object.keys(x).forEach((k) => { o[mac][k] = [Math.round(gb * x[k] * 1e9 * (1 - up)), Math.round(gb * x[k] * 1e9 * up)]; }); };
@@ -323,7 +330,7 @@ const A = {
 		return { available: true, hosts: o };
 	},
 	'wrthog.content': (d, a) => {
-		if (!d.router || K !== 'voll') return { available: false, on: false };
+		if (partsOf(d).list.content.state !== 'on' || !d.router || K !== 'voll') return { available: false, on: false };
 
 		const n = a.hours || 24, last = Math.floor(Date.now() / 3600e3), use = {}, by = {}, kinds = {};
 
@@ -384,6 +391,7 @@ const A = {
 		});
 		return Object.assign({ ok: true }, accessOf(d));
 	},
+	'wrthog.part': (d, a) => { d.off = (d.off || []).filter((x) => x !== a.id).concat(a.on ? [] : a.id); if (a.id === 'content' && !a.on) wiped = Math.floor(Date.now() / 3600e3); return Object.assign({ ok: true }, partsOf(d)); },
 	'wrthog.forget': (d, a) => { if (!a.mac) wiped = Math.floor(Date.now() / 3600e3); else { const id = WH.idOf(a.mac), i = without.indexOf(id); if (a.skip && i < 0) without.push(id); if (!a.skip && i >= 0) without.splice(i, 1); } return { ok: true }; },
 	'iwinfo.scan': (d, a) => ({ results: aps.filter((x) => x !== d).map((x) => ({ ssid: ssidOf(a.device), bssid: bssid(x, a.device).toUpperCase(), channel: x.radios[a.device][1], signal: -66 })).concat(NEIGHBOURS.filter((x) => (d.radios[a.device][0] === 2) === (x[1] < 15)).map(([ssid, channel, signal, width], k) => ({ ssid, bssid: 'E8:DF:70:00:0' + k + ':01', channel, signal: signal + d.col * 3, ht_operation: { channel_width: width } }))) }),
 	'wrthog.scan': () => { scanUntil = Date.now() + 6000; extra = true; return { scanning: 254 }; },

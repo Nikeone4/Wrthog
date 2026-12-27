@@ -29,6 +29,9 @@ const hours = () => Math.max(1, Math.min(24, Math.ceil(WH.view.range)));
 
 WH.contentOf = () => data && data.on ? data : null;
 
+// switched off: what is on the screen would never change again
+WH.on('parts', (n) => { if (from === n && !n.helper.caps.content) data = null; });
+
 const take = (n, r) => { if (!r.error) { data = Object.assign(r, { stamp: Date.now() }); from = n; } };
 
 WH.module({
@@ -41,7 +44,7 @@ WH.module({
 	suits: (n) => WH.isRouter(n),
 	missing: () => _('nicht eingeschaltet'),
 	pkg: 'wrthogd',
-	how: () => _('Führe die Installation auf dem Router noch einmal aus und sage bei der Frage nach der Inhaltsanalyse Ja:'),
+	how: () => _('Führe die Installation auf dem Router noch einmal aus und sage bei der Frage nach der Inhaltsanalyse Ja. Ist netifyd schon da, geht es auch hier in Wrthog unter „Profile und Funktionen“.'),
 	every: 12,
 
 	ask: () => [['wrthog', 'content', { hours: hours() }]],

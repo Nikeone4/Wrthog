@@ -1,0 +1,14 @@
+# What a part of Wrthog needs. Read by the installer and by wrthogd.
+#
+#   role      router or any
+#   ram       MB that have to be free before it starts
+#   flash     kB that have to be free before it is installed
+#   release   oldest OpenWrt
+#   packages  of OpenWrt, separated by commas
+#
+# id    role   ram flash release packages
+helper  any     20   250     22  ucode,ucode-mod-fs,ucode-mod-ubus,ucode-mod-uci,ucode-mod-uloop
+ui      any      0   700     21  -
+traffic any      0     0     22  nlbwmon
+access  router   0     0     22  nftables
+content router  96  8000     24  netifyd,ucode-mod-socket
