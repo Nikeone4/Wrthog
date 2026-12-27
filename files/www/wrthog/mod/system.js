@@ -226,8 +226,9 @@ WH.nodePart({
 // Every device can hand the software on to the next one. Through a tunnel the
 // page has a public name, but the new device should use the address at home.
 WH.command = () => {
-	const l = location, home = /^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\.|^[^.]+$|\.(lan|local|home|internal|box)$/.test(l.hostname), own = WH.transport === WH.live && net.entry.helper && (net.entry.helper.addr || [])[0];
-	const base = !home && own ? `http://${own}/wrthog` : l.origin + l.pathname.replace(/\/[^/]*$/, ''), open = home && l.protocol === 'https:' ? '--no-check-certificate ' : '';
+	const l = location, home = /^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\.|^[^.]+$|\.(lan|local|home|internal|box)$/.test(l.hostname), live = WH.transport === WH.live, own = live && net.entry.helper && (net.entry.helper.addr || [])[0];
+	// the example network somewhere on the web has nothing to install from
+	const base = !home && own ? `http://${own}/wrthog` : home || live ? l.origin + l.pathname.replace(/\/[^/]*$/, '') : WH.home, open = home && l.protocol === 'https:' ? '--no-check-certificate ' : '';
 
 	return `wget ${open}-O /tmp/wrthog.sh ${base}/install.sh && sh /tmp/wrthog.sh ${base} ${WH.code}`;
 };

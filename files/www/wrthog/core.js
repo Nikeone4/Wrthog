@@ -6,7 +6,7 @@
 
 'use strict';
 
-window.WH = { version: '0.3.0', icons: {}, lang: {}, modules: [], rules: [] };
+window.WH = { version: '0.3.0', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
 
 (() => {
 

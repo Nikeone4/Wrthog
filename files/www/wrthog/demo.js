@@ -9,7 +9,7 @@
 (() => {
 
 const { h, _ } = WH, MIN = 60e3, DAY = 1440;
-const kind = (/[?&]demo=(\w+)/.exec(location.search) || [])[1], K = ['voll', 'aps', 'solo'].includes(kind) ? kind : 'voll';
+const known = (k) => ['voll', 'aps', 'solo'].includes(k), asked = (/[?&]demo=(\w+)/.exec(location.search) || [])[1], K = [asked, WH.keep('demo')].find(known) || 'voll';
 
 // steady random numbers: the same place and time always give the same value
 const rnd = (a, b) => { let x = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 668265263); x = Math.imul(x ^ (x >>> 13), 1274126177); return ((x ^ (x >>> 16)) >>> 0) / 4294967296; };
@@ -311,7 +311,15 @@ const TEXT = {
 	solo: () => _('Ein einzelner Access Point nur mit LuCI, ohne Zusatzdienst. Der Verlauf beginnt erst beim Öffnen.')
 };
 
-WH.does.example = (k) => { const q = new URLSearchParams(location.search); q.set('demo', k); location.search = q; };
+WH.does.example = (k) => {
+	WH.keep('demo', k);
+	if (!known(asked)) return location.reload();
+
+	const q = new URLSearchParams(location.search);
+
+	q.set('demo', k);
+	location.search = q;
+};
 
 WH.card({
 	page: 'home', id: 'example', order: 1, wide: true,

@@ -104,6 +104,7 @@ file in `/usr/share/rpcd/acl.d/` and its name to the login `wrthog` in
 ## Development
 
     python3 tools/release.py          builds dist/ with checksums (branch "package")
+    sh tools/package.sh               builds it and updates the branch "package"
     python3 tools/screens.py          makes the pictures for this page
     python3 tools/strings.py          compares the texts with the translations
     bash test/up.sh start             four simulated devices (see the comments)
