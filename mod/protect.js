@@ -213,6 +213,7 @@ const F = {
 	space: ['bad', () => _('Kein Speicherplatz mehr frei'), () => _('Einstellungen lassen sich dann nicht mehr sichern.'), () => _('Entferne Pakete, die du nicht brauchst.')],
 	flash: ['bad', () => _('Der Flash-Speicher meldet Fehler'), () => _('Der Speicher des Geräts könnte kaputtgehen.'), () => _('Sichere jetzt die Einstellungen in LuCI unter System, Sicherung.')],
 	cable: ['warn', () => _('Ein Kabel verliert immer wieder die Verbindung'), () => _('Stecker, Kabel oder das Gerät am anderen Ende sind wackelig.'), () => _('Tausche zuerst das Kabel. Bei Geräten, die sich schlafen legen, ist es normal.')],
+	lists: ['warn', () => _('Sperrlisten ließen sich nicht laden'), () => _('Diese Listen fehlen, oder es gilt noch eine ältere Fassung davon.'), () => _('Lade die Listen neu. Scheitert dieselbe immer wieder, gibt es sie wohl nicht mehr: Nimm sie dann in LuCI heraus.')],
 	login: ['warn', () => _('Jemand rät das SSH-Passwort'), () => _('Es gab mehrere falsche Anmeldungen.'), () => _('Ist die Adresse aus dem Internet, sperre SSH dort in der Firewall. Ist sie von dir, war es nur ein Tippfehler.')]
 };
 

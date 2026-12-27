@@ -1468,6 +1468,8 @@ function resumeDue() {
 
 const sections = (all, type_) => filter(values(all || {}), s => s['.type'] == type_);
 const number = (s) => { let m = match(replace(`${s ?? ''}`, /[.,]/g, ''), /[0-9]+/); return m ? +m[0] : null; };
+// adblock and banIP write big numbers in groups: "118 432"
+const grouped = (s) => number(replace(`${s ?? ''}`, / /g, ''));
 const plainList = (l) => filter(type(l) == 'array' ? l : type(l) == 'object' ? values(l) : [], x => type(x) == 'string' && x != '-');
 const runtime = (path) => parse(fs.readfile(`/var/run/${path}`) || fs.readfile(`/tmp/run/${path}`) || '');
 
@@ -1478,7 +1480,7 @@ function details(name, list, c) {
 	case 'adblock':
 		j = runtime('adblock/adblock.runtime.json') || {};
 
-		return { state: match(j.adblock_status || '', /^[a-z]+/)?.[0], blocked: number(j.blocked_domains), feeds: plainList(j.active_feeds), last: match(j.last_run || '', /([0-9-]{10} [0-9:]{8})/)?.[1], wanted: c.get('adblock', 'global', 'adb_enabled') == '1' };
+		return { state: match(j.adblock_status || '', /^[a-z]+/)?.[0], blocked: grouped(j.blocked_domains), feeds: plainList(j.active_feeds), last: match(j.last_run || '', /([0-9-]{10} [0-9:]{8})/)?.[1], wanted: c.get('adblock', 'global', 'adb_enabled') == '1' };
 
 	case 'adblock-fast':
 		j = list['adblock-fast']?.data || {};
@@ -1490,7 +1492,7 @@ function details(name, list, c) {
 	case 'banip':
 		j = runtime('banIP/banIP.runtime.json') || {};
 
-		return { state: match(j.status || '', /^[a-z]+/)?.[0], blocked: number(split(j.element_count || '', ' ')[0]), feeds: plainList(j.active_feeds), last: match(j.last_run || '', /([0-9-]{10} [0-9:]{8})/)?.[1], wanted: c.get('banip', 'global', 'ban_enabled') == '1' };
+		return { state: match(j.status || '', /^[a-z]+/)?.[0], blocked: grouped(split(j.element_count || '', '(')[0]), feeds: plainList(j.active_feeds), last: match(j.last_run || '', /([0-9-]{10} [0-9:]{8})/)?.[1], wanted: c.get('banip', 'global', 'ban_enabled') == '1' };
 
 	case 'sqm':
 		all = filter(sections(c.get_all('sqm'), 'queue'), q => q.enabled == '1');
@@ -1529,10 +1531,28 @@ const FAULTS = [
 	[ 'login', /dropbear.*(Bad password attempt|Login attempt for nonexistent user).* from ([0-9a-f.:]+):[0-9]+/, 5 ]
 ];
 
-function readLog(s) {
-	let seen = {};
+// Lists that adblock or banIP could not load. Only the latest run counts, its
+// process id tells the runs apart: a later run without trouble settles it.
+const LOADS = /(adblock|banIP)-[^ ]*\[([0-9]+)\]: (download (of|for feed) '([^']+)' failed|processing for feed '([^']+)' failed|blocklist with overall|start banIP download)/;
 
-	for (let l in split(s || '', '\n'))
+function readLog(s) {
+	let seen = {}, runs = {};
+
+	for (let l in split(s || '', '\n')) {
+		let r = match(l, LOADS);
+
+		if (r) {
+			if (runs[r[1]]?.pid != r[2])
+				runs[r[1]] = { pid: r[2], lists: {} };
+
+			if (r[5] || r[6]) {
+				runs[r[1]].lists[r[5] || r[6]] = true;
+				runs[r[1]].last = match(l, /^[A-Za-z]+ [A-Za-z]+ +[0-9]+ [0-9:]{8}/)?.[0];
+			}
+
+			continue;
+		}
+
 		for (let f in FAULTS) {
 			let m = match(l, f[1]);
 
@@ -1556,8 +1576,15 @@ function readLog(s) {
 
 			break;
 		}
+	}
 
-	return map(filter(values(seen), e => e.n >= e.need), e => ({ id: e.id, n: e.n, last: e.last, what: filter(keys(e.what), k => k != '') }));
+	let list = map(filter(values(seen), e => e.n >= e.need), e => ({ id: e.id, n: e.n, last: e.last, what: filter(keys(e.what), k => k != '') }));
+
+	for (let k, r in runs)
+		if (length(r.lists))
+			push(list, { id: 'lists', n: length(r.lists), last: r.last, what: slice(keys(r.lists), 0, 5) });
+
+	return list;
 }
 
 // peers without their keys
