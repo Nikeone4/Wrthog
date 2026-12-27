@@ -29,7 +29,8 @@ warnt, wenn ein VLAN unterwegs endet.
 Dazu kommen Empfehlungen, etwa für einen besseren Kanal. Wrthog begründet sie,
 füllt die Werte aus und misst danach, ob es geholfen hat. Auf Wunsch zeigt der
 Router auch, wofür das Internet genutzt wird: nach Art, Dienst und Gerät. Diese
-Inhaltsanalyse ist aus, bis du sie bei der Installation einschaltest. Sie sieht
+Inhaltsanalyse ist aus, bis du sie bei der Installation oder später in Wrthog
+einschaltest. Sie sieht
 Dienste, aber keine Inhalte. Sag allen Bescheid, die dein Netz nutzen.
 
 Werbeblocker wie Adblock, AdBlock Fast und AdGuard Home, dazu banIP, SQM, DDNS
@@ -42,6 +43,13 @@ ließen.
 Ein Flugschreiber hält fest, welches Programm ein Gerät auslastet, erkennt
 einen Takt darin und sagt, was hilft. Dazu gibt es eine Netzprüfung und einen
 Bericht zum Weitergeben, ohne Namen und Adressen. SSH brauchst du dafür nicht.
+
+Jedes Gerät bekommt nur, was zu seiner Aufgabe und seinem Speicher passt. Der
+Installer erkennt Access Point, Router oder Server, schlägt das Profil vor und
+fragt. Unter „Profile und Funktionen“ siehst du je Gerät, was läuft, was
+möglich ist und was warum nicht geht. Vorhandene Teile schaltest du dort ein
+und aus. Ist der Flash knapp, kommt ein Gerät ohne eigene Oberfläche aus, und
+du bedienst es über ein anderes.
 
 Als Nächstes kommen: Sicherung und Meldungen, etwa an Home Assistant. Danach
 WLANs und VLANs zentral anlegen, mit Gästenetz, dazu DHCP und DNS auf dem
@@ -60,9 +68,10 @@ Weitere Geräte holen es sich vom ersten, auch ohne Internet:
 
     wget -O /tmp/wrthog.sh http://192.168.1.2/wrthog/install.sh && sh /tmp/wrthog.sh http://192.168.1.2/wrthog de
 
-Das Skript sieht sich das Gerät an, sagt, was es tun wird, und fragt vor jeder
-Änderung. Danach `http://<Gerät>/wrthog/` öffnen. Nimm auf allen Geräten
-dasselbe Passwort, dann verbindest du sie mit einem Fingertipp.
+Das Skript sieht sich das Gerät an, schlägt ein Profil vor, sagt, was es tun
+wird, und fragt vor jeder Änderung. Mit `p` wählst du ein anderes Profil.
+Danach `http://<Gerät>/wrthog/` öffnen. Nimm auf allen Geräten dasselbe
+Passwort, dann verbindest du sie mit einem Fingertipp.
 
 Wieder entfernen: `sh /www/wrthog/install.sh remove de`
 

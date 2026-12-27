@@ -67,6 +67,8 @@ follows your device. If it asks for less transparency, the bars are opaque.
   a device busy, finds a rhythm in it and says what helps. A network check for
   line, DNS and ad blocker, and a report without names or addresses to pass on
 * **Updates:** one button for all devices, with a way back
+* **Profiles:** every device gets what suits its job and its memory, and says
+  why something is not possible there
 
 Networks and VLANs are only shown so far. Radio settings, services and internet
 breaks can be changed as well, if you allow it during the installation.
@@ -90,7 +92,41 @@ where it finds what it needs.
 | `nftables` (22.03 and newer), on the router | internet breaks and bedtime |
 | `umdns` | recognises televisions, speakers and printers better, finds devices |
 | `lldpd` | finds devices, shows which port leads where |
+| little free flash | no interface on that device, you use it through another one |
 | a router of another make | everything but the readings of the internet line |
+
+### Profiles
+
+The installer looks at the device, proposes a profile and asks. Answer `p` for
+another one.
+
+| Profile | how it is recognised | what it gets |
+|---|---|---|
+| access point or switch | does not lead to the internet | readings, Wi-Fi, discovery, history, diagnosis, and the interface as a reserve |
+| router | the internet leaves through another door than the home network | the same, plus internet breaks and content analysis |
+| server | no Wi-Fi, not a router, 256 MB of memory or more | like an access point, meant as the device that you open |
+
+Memory and flash do not say what a device is there for, so they only decide
+what of it is possible. `files/usr/share/wrthog/parts` lists what every part
+needs:
+
+| Part | role | free memory | free flash | OpenWrt |
+|---|---|---|---|---|
+| helper `wrthogd` | any | 20 MB | 250 kB | 22.03 |
+| interface | any | | 700 kB | 21.02 |
+| services per client | any | | | 22.03, `nlbwmon` |
+| internet breaks | router | | | 22.03, `nftables` |
+| content analysis | router | 96 MB | 8 MB, unless netifyd is there | 24.10, `netifyd` |
+
+"Profiles and features" in the interface shows for every device what is on,
+what is possible and what is not, with the reason. There you switch parts on
+and off, if you allowed changes. New packages only come with the installer.
+Switching the content analysis off deletes what it counted and stops netifyd.
+
+An access point can go without its own interface, which is nine tenths of
+Wrthog. The installer asks about that if it finds another device with Wrthog,
+and does it by itself where flash is short. Keep the interface on at least two
+devices, so that one can fail. Updates by button never take anything away.
 
 ## Install
 
@@ -128,9 +164,12 @@ Remove it again with `sh /www/wrthog/install.sh remove`.
 * `files/usr/sbin/wrthogd` is an optional helper in ucode. It samples once a
   minute into RAM (never to flash), finds other devices and passes requests on
   to them. How much it remembers depends on the free memory.
+* `files/usr/share/wrthog/` holds the parts that `wrthogd` only loads where
+  they are of use, and the list of what they need.
 * `files/usr/share/rpcd/acl.d/` holds the rights. The login `wrthog` can
   read and nothing else. Changing radio settings, services and internet breaks
-  is a second group that the installer only grants if you say so. Radio changes
+  is a second group that the installer only grants if you say so. It also covers
+  switching parts of Wrthog on and off. Radio changes
   use the same rollback as LuCI.
 
 ### Discovery
@@ -180,7 +219,9 @@ Their settings stay in LuCI. A pause ends by itself, even if the page is closed.
 its server name and pattern. `wrthogd` reads its local socket and adds up bytes
 per device, service and hour.
 
-* It is off until you say yes in the installer, which only asks on a router.
+* It is off until somebody says yes: in the installer, which only asks on a
+  router, or later in the interface, if netifyd is installed and changes are
+  allowed.
 * It sees services, not contents. Server names are never stored or shown.
 * Everything stays in RAM for 24 hours and never leaves your network.
 * Networks with "guest" or "gast" in their name are left out, and you can

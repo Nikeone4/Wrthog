@@ -12,7 +12,7 @@ shift; stop; rm -rf /tmp/nw; mkdir -p /tmp/nw /var/run/ubus /etc/config /www /tm
 declare -A IP=([oben]=127.0.0.8 [unten]=127.0.0.9 [garten]=127.0.0.10 [router]=127.0.0.2) UC=([oben]=25.12 [unten]=24.10 [garten]=23.05 [router]=25.12)
 for n in ${@:-oben unten garten router}; do
 	D=/tmp/nw/$n; mkdir -p $D/{ubus,config,www/wrthog/mod,tmp}
-	cp -r $F/www/wrthog/. $D/www/wrthog/; echo "{\"app\":\"wrthog\",\"api\":1,\"version\":\"0.7.2\",\"id\":\"id$n\"}" > $D/www/wrthog/node.json
+	cp -r $F/www/wrthog/. $D/www/wrthog/; echo "{\"app\":\"wrthog\",\"api\":1,\"version\":\"0.7.3\",\"id\":\"id$n\"}" > $D/www/wrthog/node.json
 	cp $F/etc/config/wrthog $D/config/ 2>/dev/null
 	PW='$1$$9kIM2qTVaYwsKkf7lMAYR1'; [ $n = unten ] && [ -n "$ANDERES" ] && PW=$($P/bin/uhttpd -m "anderes-Passwort")
 	printf "config login\n\toption username 'root'\n\toption password 'x'\n\tlist read '*'\n\tlist write '*'\n\nconfig login 'wrthog'\n\toption username 'wrthog'\n\toption password '%s'\n\tlist read 'wrthog'\n\tlist write 'wrthog'\n" "$PW" > $D/config/rpcd
@@ -23,7 +23,7 @@ for n in ${@:-oben unten garten router}; do
 	declare -A NAME=([oben]=AP-Flur [unten]=AP-Wohnen [garten]=Garten [router]=Router)
 	cat > $D/run.sh <<E
 hostname ${NAME[$n]}
-mount --bind $D/ubus /var/run/ubus && mount --bind $D/config /etc/config && mount --bind $D/www /www && mount --bind $D/tmp /tmp/wrthog || exit 1
+mount --bind $D/ubus /var/run/ubus && mount --bind $D/config /etc/config && mount --bind $D/www /www && mount --bind $D/tmp /tmp/wrthog && mkdir -p /usr/share/wrthog && mount --bind $F/usr/share/wrthog /usr/share/wrthog || exit 1
 $( [ $n = router ] && echo "mount --bind $T/fake-nlbw /usr/sbin/nlbw" )
 $( [ $n = unten ] && echo "mount --bind $T/fake-lldpcli /usr/sbin/lldpcli" )
 $( [ $n = router ] && echo "mkdir -p $D/run /var/run/netifyd /etc/netify.d; mount --bind $D/run /var/run/netifyd; printf '%s' '{\"application_tag_index\":{\"streaming-media\":9,\"messaging\":5,\"adult\":12,\"social-media\":2}}' > /etc/netify.d/netify-categories.json; : > /usr/sbin/netifyd 2>/dev/null; chmod 755 /usr/sbin/netifyd; printf \"config wrthog 'main'\n\toption content '${INHALT:-1}'\n\" > $D/config/wrthog; python3 $T/fake-netifyd.py /var/run/netifyd/netifyd.sock /tmp/nw/erwartet.json >>$D/netifyd.log 2>&1 & echo \$! >> /tmp/nw/pids" )

@@ -14,6 +14,8 @@ VERSION=dev
 WWW=/www/wrthog
 ACL=/usr/share/rpcd/acl.d
 KEEP=/lib/upgrade/keep.d/wrthog
+LIB=/usr/share/wrthog
+LEAN=
 SRC="${1%/}"
 
 L="${2:-$(uci -q get luci.main.lang)}"
@@ -39,7 +41,7 @@ if [ "$1" = remove ] || [ "$1" = entfernen ]; then
 	[ -x /etc/init.d/wrthog ] && { /etc/init.d/wrthog stop; /etc/init.d/wrthog disable; } 2>/dev/null
 	uci -q delete rpcd.wrthog && uci commit rpcd
 	yes "Auch deine Namen und Symbole löschen? [j/N] " "Delete your names and icons as well? [y/N] " n && rm -f /etc/config/wrthog
-	rm -rf "$WWW" /tmp/wrthog
+	rm -rf "$WWW" "$LIB" /tmp/wrthog
 	rm -f /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$KEEP"
 	say "Wrthog ist entfernt." "Wrthog is removed."
 	exit 0
@@ -57,31 +59,11 @@ MAJOR="${DISTRIB_RELEASE%%.*}"
 case "$MAJOR" in ''|*[!0-9]*) MAJOR=99 ;; esac       # a snapshot is newer than any release
 
 RAM=$(awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+TOTAL=$(awk '/^MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
 FLASH=$(df -k /overlay 2>/dev/null | awk 'END { print $(NF - 2) }')
 case "$FLASH" in ''|*[!0-9]*) FLASH=$(df -k / | awk 'END { print $(NF - 2) }') ;; esac
-[ "${FLASH:-0}" -ge 700 ] || die "zu wenig Speicher frei (${FLASH:-0} kB, nötig sind 700)." "not enough storage left (${FLASH:-0} kB, 700 needed)."
-
-MISSING=
-want() { [ -e "$1" ] || MISSING="$MISSING $2"; }
-
-want /sbin/rpcd rpcd
-if ! pidof nginx >/dev/null 2>&1; then
-	want /usr/sbin/uhttpd uhttpd
-	want /usr/lib/uhttpd_ubus.so uhttpd-mod-ubus
-fi
-[ -n "$(ls /sys/class/ieee80211 2>/dev/null)" ] && want /usr/lib/rpcd/iwinfo.so rpcd-mod-iwinfo
-
-# The helper keeps the history and finds other devices. Without it Wrthog
-# still works, it just starts empty.
-HELPER=1; WHY=
-if [ "$MAJOR" -lt 22 ]; then
-	HELPER=0; WHY=$(say "dafür ist dieses OpenWrt zu alt" "this OpenWrt is too old for it")
-elif [ "${RAM:-0}" -lt 20 ]; then
-	HELPER=0; WHY=$(say "dafür ist zu wenig Arbeitsspeicher frei" "not enough free memory for it")
-else
-	want /usr/bin/ucode ucode
-	for m in fs ubus uci uloop; do want "/usr/lib/ucode/$m.so" "ucode-mod-$m"; done
-fi
+# what is there already makes room for the new version
+[ -f "$WWW/core.js" ] && FLASH=$((${FLASH:-0} + $(du -sk "$WWW" | awk '{ print $1 }')))
 
 if have apk; then UPDATE="apk update"; ADD="apk add"; else UPDATE="opkg update"; ADD="opkg install"; fi
 
@@ -118,9 +100,106 @@ echo
 (cd "$TMP" && sha256sum -c SHA256SUMS >/dev/null 2>&1) || die "die Prüfsummen stimmen nicht, es wurde nichts geändert." "the checksums do not match, nothing was changed."
 NEW=$(sed -n 's/^VERSION=//p' "$TMP/install.sh" | head -n 1)
 
+# ------------------------------------------------------- what suits it?
+#
+# setup/parts says what every part needs. wrthogd reads the same list later.
+
+rule() { awk -v i="$1" -v c="$2" '$1 == i { print $c }' "$TMP/setup/parts"; }
+
+# does this part suit the device? If not, NOT tells why. With a second word the
+# packages are there already, so there is no need for more room.
+fits() {
+	NOT=
+	n=$(rule "$1" 2); [ "$n" = any ] || [ "$n" = "$ROLE" ] || { NOT=$(say "nur auf einem Router" "only on a router"); return 1; }
+	n=$(rule "$1" 5); [ "$MAJOR" -ge "$n" ] || { NOT=$(say "braucht OpenWrt $n oder neuer" "needs OpenWrt $n or newer"); return 1; }
+	n=$(rule "$1" 3); [ "${RAM:-0}" -ge "$n" ] || { NOT=$(say "braucht $n MB freien Arbeitsspeicher" "needs $n MB of free memory"); return 1; }
+	n=$(rule "$1" 4); [ -n "$2" ] || [ "${FLASH:-0}" -ge "$n" ] || { NOT=$(say "braucht $n kB freien Flash" "needs $n kB of free flash"); return 1; }
+	return 0
+}
+
+# Memory says what a device could do, not what it is there for. The way to the
+# internet tells that: does it leave through another door than the home network?
+detect() {
+	out=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+	lan=$(ubus call network.interface.lan status 2>/dev/null | sed -n 's/.*"l3_device": "\([^"]*\)".*/\1/p')
+	if ubus call network.interface.wan status 2>/dev/null | grep -q '"up": true'; then
+		ROLE=router; REASON=$(say "das Internet kommt über wan" "the internet comes in through wan")
+	elif [ -n "$out" ] && [ -n "$lan" ] && [ "$out" != "$lan" ]; then
+		ROLE=router; REASON=$(say "das Internet kommt über $out" "the internet comes in through $out")
+	elif [ -n "$(ls /sys/class/ieee80211 2>/dev/null)" ]; then
+		ROLE=ap; REASON=$(say "hat WLAN und ist kein Router" "has Wi-Fi and is not a router")
+	elif [ "${TOTAL:-0}" -ge 256 ]; then
+		ROLE=server; REASON=$(say "kein WLAN, kein Router, viel Arbeitsspeicher" "no Wi-Fi, not a router, a lot of memory")
+	else
+		ROLE=ap; REASON=$(say "kein Router" "not a router")
+	fi
+}
+
+role_name() { case "$ROLE" in router) echo Router ;; server) echo Server ;; *) say "Access Point oder Switch" "access point or switch" ;; esac; }
+
+SURE=1
+ROLE=$(uci -q get wrthog.main.role); REASON=$(say "so gewählt" "chosen by you")
+case "$ROLE" in
+	router|ap|server)
+		# has it become something else since then?
+		OWN=$ROLE; WAS=$REASON; detect
+		if [ "$ROLE" = router ] && [ "$OWN" != router ]; then WAS="$WAS, $(say "sieht jetzt aber nach einem Router aus" "but now it looks like a router"): $REASON"; fi
+		ROLE=$OWN; REASON=$WAS ;;
+	*) SURE=; detect ;;
+esac
+
+# Another device with the interface, so that this one can do without. Only
+# addresses at home, and never this device itself.
+ID=$(sed -n 's/.*"id": *"\([0-9a-f]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
+other() {
+	case "${1#*://}" in 10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) ;; *) return 1 ;; esac
+	case "${1#*://}" in *[!0-9A-Za-z.:/_-]*) return 1 ;; esac
+	card=$(wget -q -T 3 -O - "$1/node.json" 2>/dev/null | tr -d ' \n')
+	# a renamed device writes its card again, with blanks in it
+	case "$card" in *'"app":"wrthog"'*) ;; *) return 1 ;; esac
+	[ -z "$ID" ] || case "$card" in *"\"id\":\"$ID\""*) return 1 ;; esac
+	wget -q -T 3 -O /dev/null "$1/core.js" 2>/dev/null || return 1
+	CENTRAL="$1/"
+}
+CENTRAL=
+if [ -z "$AUTO" ]; then
+	other "$SRC" || other "http://$(ip route show default 2>/dev/null | sed -n 's/.* via \([0-9.]*\).*/\1/p' | head -n 1)/wrthog"
+fi
+[ -n "$CENTRAL" ] || CENTRAL=$(uci -q get wrthog.main.central)
+
+# The interface is nine tenths of Wrthog. Where there is no room for it, the
+# device is used through another one.
+UI=$(uci -q get wrthog.main.ui); [ "$UI" = 0 ] || UI=1
+if [ $UI = 1 ] && ! fits ui; then
+	[ -z "$AUTO" ] || die "zu wenig Speicher frei (${FLASH:-0} kB, nötig sind $(rule ui 4))." "not enough storage left (${FLASH:-0} kB, $(rule ui 4) needed)."
+	UI=0
+fi
+[ "${FLASH:-0}" -ge "$(rule helper 4)" ] || die "zu wenig Speicher frei (${FLASH:-0} kB, nötig sind $(rule helper 4))." "not enough storage left (${FLASH:-0} kB, $(rule helper 4) needed)."
+
+MISSING=
+want() { [ -e "$1" ] || MISSING="$MISSING $2"; }
+
+want /sbin/rpcd rpcd
+if ! pidof nginx >/dev/null 2>&1; then
+	want /usr/sbin/uhttpd uhttpd
+	want /usr/lib/uhttpd_ubus.so uhttpd-mod-ubus
+fi
+[ -n "$(ls /sys/class/ieee80211 2>/dev/null)" ] && want /usr/lib/rpcd/iwinfo.so rpcd-mod-iwinfo
+
+# The helper keeps the history and finds other devices. Without it Wrthog
+# still works, it just starts empty.
+HELPER=1; WHY=
+if fits helper; then
+	want /usr/bin/ucode ucode
+	for m in fs ubus uci uloop; do want "/usr/lib/ucode/$m.so" "ucode-mod-$m"; done
+else
+	HELPER=0; WHY=$NOT
+	[ $UI = 1 ] || die "ohne Oberfläche und ohne Dienst bleibt nichts übrig. Der Dienst $WHY." "without interface and service nothing is left. The service $WHY."
+fi
+
 # ------------------------------------------------------------------- summary
 
-OLD=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
+OLD=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
 HASH=$(uci -q get rpcd.wrthog.password)
 RIGHTS=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-config && RIGHTS=y
 UPDATES=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-update && UPDATES=y
@@ -131,15 +210,40 @@ if [ -n "$AUTO" ]; then
 	mark busy
 fi
 
+room() { if [ "${FLASH:-0}" -lt 10240 ]; then echo "${FLASH:-0} kB"; else echo "$((FLASH / 1024)) MB"; fi; }
 echo
 say "Gerät:      $(cat /tmp/sysinfo/model 2>/dev/null), OpenWrt $DISTRIB_RELEASE" "Device:     $(cat /tmp/sysinfo/model 2>/dev/null), OpenWrt $DISTRIB_RELEASE"
-say "Frei:       ${RAM:-?} MB Arbeitsspeicher, $((${FLASH:-0} / 1024)) MB Flash" "Free:       ${RAM:-?} MB memory, $((${FLASH:-0} / 1024)) MB flash"
+say "Frei:       ${RAM:-?} MB Arbeitsspeicher, $(room) Flash" "Free:       ${RAM:-?} MB memory, $(room) flash"
 [ -n "$OLD" ] && say "Version:    $OLD wird zu $NEW" "Version:    $OLD becomes $NEW" || say "Version:    $NEW" "Version:    $NEW"
-say "Oberfläche: $WWW" "Interface:  $WWW"
-if [ $HELPER = 1 ]; then say "Dienst:     wrthogd für Verlauf und Gerätesuche" "Service:    wrthogd for history and discovery"; else say "Dienst:     keiner, $WHY" "Service:    none, $WHY"; fi
 [ -n "$MISSING" ] && say "Pakete:    $MISSING" "Packages:  $MISSING"
-echo
-yes "Jetzt einrichten? [J/n] " "Set it up now? [Y/n] " y || { say "Es wurde nichts geändert." "Nothing was changed."; exit 0; }
+
+# what this profile means here
+plan() {
+	echo
+	say "Profil:     $(role_name) ($REASON)" "Profile:    $(role_name) ($REASON)"
+	if [ $HELPER = 1 ]; then say "  ja    Dienst für Verlauf, Diagnose und Gerätesuche" "  yes   service for history, diagnosis and discovery"; else say "  nein  Dienst für Verlauf und Gerätesuche: $WHY" "  no    service for history and discovery: $WHY"; fi
+	if [ $UI = 1 ]; then say "  ja    Oberfläche" "  yes   interface"; elif fits ui; then say "  nein  Oberfläche: so gewählt" "  no    interface: chosen by you"; else say "  nein  Oberfläche: $NOT. Du bedienst dieses Gerät über ein anderes mit Wrthog." "  no    interface: $NOT. You use this device through another one with Wrthog."; fi
+	[ $HELPER = 1 ] || return 0
+	if fits access; then say "  ja    Internet-Pausen" "  yes   internet breaks"; else say "  nein  Internet-Pausen: $NOT" "  no    internet breaks: $NOT"; fi
+	if [ "$(uci -q get wrthog.main.content)" = 1 ]; then say "  ja    Inhaltsanalyse" "  yes   content analysis"; elif fits content "$(command -v netifyd)"; then say "  frei  Inhaltsanalyse: möglich, gleich folgt eine Frage dazu" "  free  content analysis: possible, a question follows"; else say "  nein  Inhaltsanalyse: $NOT" "  no    content analysis: $NOT"; fi
+}
+
+while :; do
+	plan
+	echo
+	[ -z "$AUTO" ] || break
+	ask "Jetzt einrichten? [J/n, p = anderes Profil] " "Set it up now? [Y/n, p = other profile] "
+	read -r a || a=n
+	case "$a" in
+		''|[JjYy]*) SURE=1; break ;;
+		[Pp]*)
+			ask "1 Access Point oder Switch, 2 Router, 3 Server: " "1 access point or switch, 2 router, 3 server: "
+			read -r a || a=
+			case "$a" in 1) ROLE=ap ;; 2) ROLE=router ;; 3) ROLE=server ;; *) continue ;; esac
+			REASON=$(say "so gewählt" "chosen by you") ;;
+		*) say "Es wurde nichts geändert." "Nothing was changed."; exit 0 ;;
+	esac
+done
 
 # ------------------------------------------------------------------ password
 
@@ -153,15 +257,25 @@ if [ -z "$HASH" ] || yes "Neues Passwort vergeben? [j/N] " "Choose a new passwor
 fi
 
 if [ $RIGHTS = y ]; then
-	yes "Darf Wrthog weiterhin etwas ändern? Neu: auch Dienste pausieren und Geräten das Internet sperren. [J/n] " "Keep allowing Wrthog to make changes? New: also pause services and block the internet for devices. [Y/n] " y || RIGHTS=n
+	yes "Darf Wrthog weiterhin etwas ändern? Neu: auch eigene Funktionen ein- und ausschalten, etwa die Inhaltsanalyse. [J/n] " "Keep allowing Wrthog to make changes? New: also switch its own parts on and off, such as the content analysis. [Y/n] " y || RIGHTS=n
 else
-	yes "Darf Wrthog auch Funkeinstellungen ändern, Dienste pausieren und Geräten das Internet sperren? [j/N] " "Allow Wrthog to change radio settings, pause services and block the internet for devices as well? [y/N] " n && RIGHTS=y
+	yes "Darf Wrthog auch Funkeinstellungen ändern, Dienste pausieren, Geräten das Internet sperren und eigene Funktionen schalten? [j/N] " "Allow Wrthog to change radio settings, pause services, block the internet for devices and switch its own parts as well? [y/N] " n && RIGHTS=y
 fi
 
 if [ $UPDATES = y ]; then
 	yes "Updates weiterhin per Knopf in Wrthog erlauben? [J/n] " "Keep allowing updates by a button in Wrthog? [Y/n] " y || UPDATES=n
 else
 	yes "Updates per Knopf in Wrthog erlauben? Das Gerät sieht dann täglich auf GitHub nach, installiert aber nur, wenn du drückst. [j/N] " "Allow updates by a button in Wrthog? The device then looks at GitHub every day, but only installs when you press it. [y/N] " n && UPDATES=y
+fi
+
+# An access point can do without the interface, if there is another one. It is
+# a reserve for the day when the other one fails, so keeping it is the default.
+if [ -z "$AUTO" ] && [ "$ROLE" = ap ] && [ $HELPER = 1 ] && [ -n "$CENTRAL" ] && fits ui; then
+	if [ $UI = 1 ]; then
+		yes "Eigene Oberfläche auf diesem Gerät? Sie ist eine Reserve, falls $CENTRAL ausfällt. Ohne sie sparst du etwa $(rule ui 4) kB. [J/n] " "An interface of its own on this device? It is a reserve in case $CENTRAL fails. Leaving it out saves about $(rule ui 4) kB. [Y/n] " y || UI=0
+	else
+		yes "Doch eine eigene Oberfläche auf diesem Gerät? [j/N] " "An interface of its own on this device after all? [y/N] " n && UI=1
+	fi
 fi
 
 # Devices tell over mDNS what they are. umdns listens, 30 kB are well spent.
@@ -173,10 +287,9 @@ fi
 # Content analysis: only where the traffic of all devices passes, and only if
 # somebody says yes. netifyd does the recognition.
 CONTENT=$(uci -q get wrthog.main.content)
-ROUTER=0; uci -q get network.wan >/dev/null && [ -n "$(ubus call network.interface.wan status 2>/dev/null | grep '"up": true')" ] && ROUTER=1
 if [ $HELPER = 1 ] && [ "$CONTENT" = 1 ]; then
 	yes "Inhaltsanalyse eingeschaltet lassen? [J/n] " "Keep the content analysis switched on? [Y/n] " y || CONTENT=0
-elif [ $HELPER = 1 ] && [ $ROUTER = 1 ] && [ "${DISTRIB_RELEASE%%.*}" -ge 24 ] 2>/dev/null && [ "${RAM:-0}" -ge 96 ] && { have netifyd || [ "${FLASH:-0}" -ge 8000 ]; }; then
+elif [ $HELPER = 1 ] && fits content "$(command -v netifyd)"; then
 	echo
 	say "Inhaltsanalyse: zeigt, wofür das Internet genutzt wird, etwa Video, Spiele oder Updates." "Content analysis: shows what the internet is used for, such as video, games or updates."
 	say "Sie sieht Dienste, aber keine Inhalte, und merkt sich 24 Stunden im Arbeitsspeicher." "It sees services but no contents, and remembers 24 hours in memory."
@@ -210,14 +323,13 @@ if [ -n "$P1" ]; then
 	case "$HASH" in '$'[1-9]*'$'*'$'?*) ;; *) die "das Passwort ließ sich nicht verschlüsseln." "the password could not be hashed." ;; esac
 fi
 
-ID=$(sed -n 's/.*"id":"\([0-9a-f]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
 [ -n "$ID" ] || ID=$(head -c 8 /dev/urandom | hexdump -v -e '1/1 "%02x"')
 
 # without anybody watching there has to be a way back
 BACK=
 if [ -n "$AUTO" ]; then
 	BACK="$TMP.back"
-	mkdir -p "$BACK/www" && cp -r "$WWW/." "$BACK/www/" && cp -p /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL"/wrthog*.json "$BACK/" || { rm -rf "$BACK"; die "kein Platz in /tmp für die Sicherung, es wurde nichts geändert." "no space in /tmp for the backup, nothing was changed."; }
+	mkdir -p "$BACK/www" && cp -r "$WWW/." "$BACK/www/" && cp -p /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL"/wrthog*.json "$BACK/" && { [ ! -d "$LIB" ] || cp -r "$LIB" "$BACK/lib"; } || { rm -rf "$BACK"; die "kein Platz in /tmp für die Sicherung, es wurde nichts geändert." "no space in /tmp for the backup, nothing was changed."; }
 	trap 'rm -rf "$TMP" "$BACK"' EXIT
 fi
 
@@ -226,6 +338,8 @@ back() {
 	for f in "$WWW"/*; do case "$f" in */extra) ;; *) rm -rf "$f" ;; esac; done
 	cp -r "$BACK/www/." "$WWW/"
 	cp -p "$BACK/wrthogd" /usr/sbin/wrthogd
+	rm -rf "$LIB"
+	[ ! -d "$BACK/lib" ] || cp -r "$BACK/lib" "$LIB"
 	cp -p "$BACK/wrthog" /etc/init.d/wrthog
 	rm -f "$ACL"/wrthog*.json
 	cp -p "$BACK"/wrthog*.json "$ACL/"
@@ -234,14 +348,28 @@ back() {
 
 mkdir -p "$WWW" "$ACL" "${KEEP%/*}" || die "die Ordner lassen sich nicht anlegen." "the folders cannot be created."
 for f in "$WWW"/*; do case "$f" in */node.json|*/extra) ;; *) rm -rf "$f" ;; esac; done
-cp -r "$TMP/." "$WWW/" || { [ -z "$BACK" ] || back; false; } || die "Kopieren fehlgeschlagen." "copying failed."
+if [ $UI = 0 ]; then
+	# only what the device needs itself: the way out, its card and a signpost
+	LEAN="$TMP/lean"; mkdir -p "$LEAN"
+	cp "$TMP/install.sh" "$TMP/LICENSE.txt" "$TMP/NOTICE.txt" "$TMP/services.json" "$LEAN/"
+	T=$(say "Dieses Gerät hat keine eigene Oberfläche." "This device has no interface of its own.")
+	if [ -n "$CENTRAL" ]; then T="$T <a href=\"$CENTRAL\">$(say "Wrthog öffnen" "Open Wrthog")</a>"; else T="$T $(say "Öffne Wrthog auf einem anderen Gerät." "Open Wrthog on another device.")"; fi
+	printf '<!DOCTYPE html><html lang="%s"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Wrthog</title><body style="font:16px/1.5 sans-serif;max-width:30em;margin:15vh auto;padding:0 1em"><h1>Wrthog</h1><p>%s</p></body></html>\n' $L "$T" > "$LEAN/index.html"
+fi
+cp -r "${LEAN:-$TMP}/." "$WWW/" || { [ -z "$BACK" ] || back; false; } || die "Kopieren fehlgeschlagen." "copying failed."
 HOST=$(uci -q get system.@system[0].hostname | tr -cd '0-9A-Za-z._-')
 printf '{"app":"wrthog","api":1,"version":"%s","id":"%s","name":"%s"}\n' "$NEW" "$ID" "$HOST" > "$WWW/node.json"
-chmod 755 "$WWW" "$WWW"/*/
-chmod 644 "$WWW"/*.* "$WWW"/*/*
+find "$WWW" -type d -exec chmod 755 {} +
+find "$WWW" -type f -exec chmod 644 {} +
 
-cp "$WWW/setup/wrthog.json" "$WWW/setup/wrthog-config.json" "$WWW/setup/wrthog-update.json" "$ACL/"
-[ -f /etc/config/wrthog ] || cp "$WWW/setup/wrthog.conf" /etc/config/wrthog
+cp "$TMP/setup/wrthog.json" "$TMP/setup/wrthog-config.json" "$TMP/setup/wrthog-update.json" "$ACL/"
+[ -f /etc/config/wrthog ] || cp "$TMP/setup/wrthog.conf" /etc/config/wrthog
+uci -q get wrthog.main >/dev/null || uci set wrthog.main=wrthog
+# only what a person has confirmed, a guess stays a guess
+[ -z "$SURE" ] || uci set wrthog.main.role="$ROLE"
+uci set wrthog.main.ui="$UI"
+if [ $UI = 0 ] && [ -n "$CENTRAL" ]; then uci set wrthog.main.central="$CENTRAL"; else uci -q delete wrthog.main.central; fi
+uci commit wrthog
 if [ -n "$CONTENT" ]; then
 	uci -q set wrthog.main.content="$CONTENT"
 	uci commit wrthog
@@ -261,8 +389,14 @@ uci add_list rpcd.wrthog.write=wrthog
 uci commit rpcd
 
 if [ $HELPER = 1 ]; then
-	cp "$WWW/setup/wrthogd" /usr/sbin/wrthogd && chmod 755 /usr/sbin/wrthogd
-	cp "$WWW/setup/wrthog.init" /etc/init.d/wrthog && chmod 755 /etc/init.d/wrthog
+	cp "$TMP/setup/wrthogd" /usr/sbin/wrthogd && chmod 755 /usr/sbin/wrthogd
+	rm -rf "$LIB"; mkdir -p "$LIB"; cp "$TMP/setup/parts" "$LIB/"
+	for f in "$TMP"/setup/*.uc; do
+		p="${f##*/}"; n=$(rule "${p%.uc}" 2)
+		if [ "$n" = any ] || [ "$n" = "$ROLE" ] || [ -z "$SURE" ]; then cp "$f" "$LIB/"; fi
+	done
+	chmod 644 "$LIB"/*
+	cp "$TMP/setup/wrthog.init" /etc/init.d/wrthog && chmod 755 /etc/init.d/wrthog
 	/etc/init.d/wrthog enable
 	# "restart" would complain about a service that has never run before
 	/etc/init.d/wrthog stop >/dev/null 2>&1
@@ -270,7 +404,7 @@ if [ $HELPER = 1 ]; then
 fi
 
 # survive an update of OpenWrt that keeps the settings
-printf '%s\n' "$WWW/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$KEEP" > "$KEEP"
+printf '%s\n' "$WWW/" "$LIB/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$KEEP" > "$KEEP"
 
 # -------------------------------------------------------------------- check
 
@@ -300,4 +434,8 @@ fi
 IP=$(uci -q get network.lan.ipaddr | cut -d' ' -f1 | cut -d/ -f1)
 echo
 [ $GOOD = 1 ] && say "Fertig, alles geprüft." "Done, everything checked."
+if [ $UI = 0 ]; then
+	say "Öffne im Browser: ${CENTRAL:-Wrthog auf einem anderen Gerät}. Dort erscheint dieses Gerät von selbst." "Open in your browser: ${CENTRAL:-Wrthog on another device}. This device shows up there by itself."
+	exit 0
+fi
 say "Öffne im Browser: http://${IP:-$(uci -q get system.@system[0].hostname)}/wrthog/" "Open in your browser: http://${IP:-$(uci -q get system.@system[0].hostname)}/wrthog/"
