@@ -1,0 +1,23 @@
+#!/bin/sh /etc/rc.common
+# SPDX-License-Identifier: Apache-2.0
+
+START=95
+STOP=05
+USE_PROCD=1
+
+start_service() {
+	[ "$(uci -q get wrthog.main.enabled)" = 0 ] && return 1
+
+	procd_open_instance
+	procd_set_param command /usr/bin/ucode /usr/sbin/wrthogd
+	procd_set_param nice 10
+	procd_set_param respawn 3600 30 5
+	procd_set_param stderr 1
+	# announce this device to the others, if umdns is installed
+	procd_add_mdns "wrthog" "tcp" "80"
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger wrthog
+}

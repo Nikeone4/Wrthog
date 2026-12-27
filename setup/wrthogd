@@ -1,0 +1,909 @@
+#!/usr/bin/ucode
+// SPDX-License-Identifier: Apache-2.0
+//
+// wrthogd - optional helper for Wrthog
+//
+//   history    one sample per minute, kept in RAM only (never written to flash)
+//   discovery  finds other Wrthog devices through whatever is present here
+//   relay      forwards requests to those devices, so one address is enough
+//
+// Everything is optional: a source that does not exist on this device is
+// skipped. Needs ucode with the modules fs, ubus, uci and uloop.
+
+'use strict';
+
+import * as fs from 'fs';
+import * as uloop from 'uloop';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+
+const VERSION = '0.3.0';
+const API = 1;
+const TMP = '/tmp/wrthog';
+const STEP = 60;
+const PATHENV = { PATH: '/usr/sbin:/usr/bin:/sbin:/bin' };
+
+uloop.init();
+
+const bus = connect(null, 5);
+
+if (!bus) {
+	warn('wrthogd: no connection to ubus\n');
+	exit(1);
+}
+
+fs.mkdir(TMP, 0700);
+
+// ---------------------------------------------------------------- helpers
+
+const clamp = (v, lo, hi) => v < lo ? lo : v > hi ? hi : v;
+const objects = (prefix) => filter(bus.list() || [], o => substr(o, 0, length(prefix)) == prefix);
+const has = (name) => index(bus.list() || [], name) >= 0;
+const call = (obj, method, args) => bus.call(obj, method, args || {});
+const text = (path) => { let s = fs.readfile(path); return s != null ? trim(s) : null; };
+const parse = (s) => { try { return json(s); } catch (e) { return null; } };
+
+// One value becomes one printable character, a blank means "no value".
+const enc = (v) => v == null ? ' ' : chr(35 + clamp(int(v), 0, 91));
+
+// Piecewise linear log2, the web interface has the exact inverse.
+function lg(v, scale) {
+	let x = 1.0 + (v > 0 ? v : 0), e = 0;
+
+	while (x >= 2.0) {
+		x /= 2;
+		e++;
+	}
+
+	return (e + x - 1) * scale;
+}
+
+const encRate = (kbit) => kbit == null ? ' ' : enc(lg(kbit, 4.5));
+const encMs = (ms) => ms == null ? ' ' : enc(lg(ms * 10, 6));
+const encPct = (p) => p == null ? ' ' : enc(clamp(p, 0, 100) * 0.9);
+
+function meminfo() {
+	let r = {};
+
+	for (let l in split(fs.readfile('/proc/meminfo') || '', '\n')) {
+		let m = match(l, /^([A-Za-z]+): +([0-9]+)/);
+
+		if (m)
+			r[m[1]] = +m[2];
+	}
+
+	return r;
+}
+
+// ---------------------------------------------------------- configuration
+
+let conf = {};
+
+function loadConfig() {
+	let c = cursor(), all = c.get_all('wrthog') || {}, main = {}, labels = {};
+
+	for (let name, s in all) {
+		if (s['.type'] == 'wrthog')
+			main = s;
+		else if (s['.type'] == 'label')
+			labels[name] = { name: s.name || '', icon: s.icon || '' };
+	}
+
+	let nodes = main.node || [];
+
+	conf = {
+		labels,
+		nodes: type(nodes) == 'array' ? nodes : [ nodes ],
+		discovery: main.discovery != '0',
+		ping: main.ping || 'auto',
+		history: main.history || 'auto'
+	};
+}
+
+loadConfig();
+
+// Adapt to the device: the less memory is free, the shorter the history.
+function minutesToKeep() {
+	if (match(conf.history, /^[0-9]+$/))
+		return clamp(+conf.history, 10, 2880);
+
+	let free = (meminfo().MemAvailable || 0) / 1024;
+
+	return free > 96 ? 1440 : free > 48 ? 720 : free > 24 ? 180 : 60;
+}
+
+const KEEP = minutesToKeep();
+const CPUS = length(fs.glob('/sys/devices/system/cpu/cpu[0-9]*')) || 1;
+
+// -------------------------------------------------------------- processes
+
+let jobs = [], running = 0, jobId = 0;
+const PARALLEL = (meminfo().MemAvailable || 0) > 65536 ? 12 : 6;
+let pump;
+
+function run(argv, cb, first) {
+	(first ? unshift : push)(jobs, { argv, cb });
+	pump();
+}
+
+pump = function() {
+	while (running < PARALLEL && length(jobs)) {
+		let job = shift(jobs), out = sprintf('%s/job%d', TMP, ++jobId % 100000);
+
+		running++;
+		fs.unlink(out);
+
+		let p = uloop.process('/bin/sh',
+			[ '-c', 'o="$1"; shift; exec "$@" >"$o" 2>/dev/null', 'wrthog', out, ...job.argv ],
+			PATHENV, (code) => {
+				let s = fs.readfile(out);
+
+				fs.unlink(out);
+				running--;
+				job.cb(code, s);
+				pump();
+			});
+
+		if (!p) {
+			running--;
+			job.cb(-1, null);
+		}
+	}
+};
+
+// ------------------------------------------------------------ what is here
+
+const which = (name) => {
+	for (let d in [ '/usr/sbin', '/usr/bin', '/sbin', '/bin' ])
+		if (fs.access(`${d}/${name}`, 'x'))
+			return `${d}/${name}`;
+
+	return null;
+};
+
+function capabilities() {
+	return {
+		iwinfo: has('iwinfo'),
+		hostapd: length(objects('hostapd.')) > 0,
+		usteer: has('usteer'),
+		dawn: has('dawn'),
+		umdns: has('umdns'),
+		mwan3: has('mwan3'),
+		lldp: which('lldpcli') != null,
+		nlbwmon: which('nlbw') != null
+	};
+}
+
+function interfaces() {
+	return call('network.interface', 'dump')?.interface || [];
+}
+
+// Interfaces with a default route. The device is a router only if there is
+// also a network without one; an access point just has its LAN, and one with
+// an extra guest network still has its default route on "lan".
+function uplinks() {
+	let wan = [], lan = 0;
+
+	for (let i in interfaces()) {
+		if (!i.up || i.interface == 'loopback')
+			continue;
+
+		let def = null;
+
+		for (let r in i.route || [])
+			if (r.target == '0.0.0.0' && !r.mask)
+				def = r;
+
+		if (def)
+			push(wan, {
+				name: i.interface,
+				dev: i.l3_device || i.device,
+				gw: def.nexthop && def.nexthop != '0.0.0.0' ? def.nexthop : null,
+				metric: def.metric || i.metric || 0,
+				dns: (i['dns-server'] || [])[0]
+			});
+		else if (length(i['ipv4-address'] || []))
+			lan++;
+	}
+
+	sort(wan, (a, b) => a.metric - b.metric);
+
+	return { wan, router: length(wan) > 0 && lan > 0 && wan[0].name != 'lan' };
+}
+
+function ownAddresses() {
+	let r = [];
+
+	for (let i in interfaces())
+		for (let a in i['ipv4-address'] || [])
+			if (a.address != '127.0.0.1')
+				push(r, { addr: a.address, mask: a.mask, dev: i.l3_device || i.device, wan: !!length(filter(i.route || [], x => x.target == '0.0.0.0' && !x.mask)) });
+
+	return r;
+}
+
+// ---------------------------------------------------------------- history
+
+const NODE = parse(fs.readfile('/www/wrthog/node.json') || '') || {};
+
+let hist = parse(fs.readfile(`${TMP}/history.json`) || '');
+
+if (hist?.api != API || hist?.step != STEP)
+	hist = { api: API, step: STEP, t: 0, n: 0, c: {}, r: {}, w: {}, names: [], wans: [], l: '', m: '' };
+
+fs.unlink(`${TMP}/history.json`);
+
+let prev = {}, prevSurvey = {}, prevWan = {}, wanPing = {}, info = {}, infoAt = 0;
+
+const put = (s, ch) => {
+	s = s || '';
+
+	// keep all series equally long, also for clients that show up later
+	while (length(s) < hist.n - 1)
+		s = sprintf('%' + (hist.n - 1) + 's', s);
+
+	s += ch;
+
+	return length(s) > KEEP ? substr(s, length(s) - KEEP) : s;
+};
+
+const slotOf = (list, name) => {
+	let i = 0;
+
+	for (let x in list) {
+		if (x == name)
+			return i;
+
+		i++;
+	}
+
+	push(list, name);
+
+	return i;
+};
+
+function wifiDevices(now) {
+	if (now - infoAt < 600 && length(info))
+		return info;
+
+	info = {};
+	infoAt = now;
+
+	for (let dev in call('iwinfo', 'devices')?.devices || []) {
+		let i = call('iwinfo', 'info', { device: dev });
+
+		if (i?.mode == 'Master')
+			info[dev] = i;
+	}
+
+	// no iwinfo object: hostapd alone is enough for the list of clients
+	if (!length(info))
+		for (let o in objects('hostapd.'))
+			info[substr(o, 8)] = { mode: 'Master', hostapd: true };
+
+	return info;
+}
+
+function clientsOf(dev, i) {
+	let r = {};
+
+	if (!i.hostapd) {
+		for (let c in call('iwinfo', 'assoclist', { device: dev })?.results || [])
+			r[lc(c.mac)] = { s: c.signal, rx: c.rx?.bytes, tx: c.tx?.bytes };
+
+		return r;
+	}
+
+	for (let mac, c in call('hostapd.' + dev, 'get_clients')?.clients || {})
+		r[lc(mac)] = { s: c.signal, rx: c.bytes?.rx, tx: c.bytes?.tx };
+
+	return r;
+}
+
+function pingAll(up, slot) {
+	if (conf.ping == 'off' || !up.router)
+		return;
+
+	let first = true;
+
+	for (let w in up.wan) {
+		// a backup line may be metered, ask it only now and then
+		if (first || slot % 10 == 0) {
+			let name = w.name, dev = w.dev, target = conf.ping != 'auto' ? conf.ping : (w.gw || w.dns);
+
+			if (target)
+				run([ 'ping', '-c', '3', '-W', '1', '-q', '-I', dev, target ], (code, s) => {
+					let loss = match(s || '', /([0-9]+)% packet loss/), rtt = match(s || '', /= [0-9.]+\/([0-9.]+)\//);
+
+					wanPing[name] = { loss: loss ? +loss[1] : null, ms: rtt ? +rtt[1] : null };
+				});
+		}
+
+		first = false;
+	}
+}
+
+function sample() {
+	let now = time(), slot = int(now / STEP), gap = slot - hist.t;
+
+	if (hist.t && gap <= 0 && gap > -5)
+		return;
+
+	// the clock was set or the device was off for longer than we remember
+	if (!hist.t || gap > KEEP || gap <= -5) {
+		hist = { api: API, step: STEP, t: slot - 1, n: 0, c: {}, r: {}, w: {}, names: [], wans: [], l: '', m: '' };
+		gap = 1;
+	}
+
+	// fill missed minutes with blanks
+	while (--gap > 0) {
+		hist.n = min(hist.n + 1, KEEP);
+
+		for (let mac, c in hist.c)
+			for (let k in [ 'r', 's', 'd', 'u' ])
+				c[k] = put(c[k], ' ');
+
+		for (let k, v in hist.r)
+			hist.r[k] = put(v, ' ');
+
+		for (let k, v in hist.w)
+			hist.w[k] = put(v, ' ');
+
+		hist.l = put(hist.l, ' ');
+		hist.m = put(hist.m, ' ');
+	}
+
+	hist.t = slot;
+	hist.n = min(hist.n + 1, KEEP);
+
+	let seen = {}, next = {};
+
+	for (let dev, i in wifiDevices(now)) {
+		let idx = slotOf(hist.names, dev);
+
+		for (let mac, c in clientsOf(dev, i)) {
+			let h = hist.c[mac] ??= { r: '', s: '', d: '', u: '' }, p = prev[mac], d = null, u = null;
+
+			if (p && p.dev == dev && c.tx >= p.tx && c.rx >= p.rx && now > p.t) {
+				d = (c.tx - p.tx) * 8.0 / 1000 / (now - p.t);
+				u = (c.rx - p.rx) * 8.0 / 1000 / (now - p.t);
+			}
+
+			h.r = put(h.r, enc(idx));
+			h.s = put(h.s, enc(-c.s - 20));
+			h.d = put(h.d, encRate(d));
+			h.u = put(h.u, encRate(u));
+			seen[mac] = true;
+			next[mac] = { dev, t: now, rx: c.rx, tx: c.tx };
+		}
+
+		let busy = null;
+
+		for (let s in i.hostapd ? [] : call('iwinfo', 'survey', { device: dev })?.results || []) {
+			if (s.mhz != i.frequency || !(s.active_time > 0))
+				continue;
+
+			let p = prevSurvey[dev];
+
+			if (p && s.active_time > p.active_time)
+				busy = (s.busy_time - p.busy_time) * 100.0 / (s.active_time - p.active_time);
+
+			prevSurvey[dev] = s;
+		}
+
+		hist.r[dev] = put(hist.r[dev], encPct(busy));
+	}
+
+	prev = next;
+
+	for (let mac in keys(hist.c)) {
+		let h = hist.c[mac];
+
+		if (!seen[mac])
+			for (let k in [ 'r', 's', 'd', 'u' ])
+				h[k] = put(h[k], ' ');
+
+		if (trim(h.s) == '')
+			delete hist.c[mac];
+	}
+
+	for (let dev, v in hist.r)
+		if (length(v) < hist.n)
+			hist.r[dev] = put(v, ' ');
+
+	let up = uplinks(), active = up.router ? up.wan[0] : null;
+
+	if (active) {
+		let base = `/sys/class/net/${active.dev}/statistics/`, rx = +(text(base + 'rx_bytes') || 0), tx = +(text(base + 'tx_bytes') || 0),
+		    p = prevWan, same = p.dev == active.dev && rx >= p.rx && tx >= p.tx && now > p.t, q = wanPing[active.name];
+
+		hist.w.p = put(hist.w.p, enc(slotOf(hist.wans, active.name)));
+		hist.w.d = put(hist.w.d, encRate(same ? (rx - p.rx) * 8.0 / 1000 / (now - p.t) : null));
+		hist.w.u = put(hist.w.u, encRate(same ? (tx - p.tx) * 8.0 / 1000 / (now - p.t) : null));
+		hist.w.l = put(hist.w.l, encMs(q?.ms));
+		hist.w.x = put(hist.w.x, encPct(q?.loss));
+		prevWan = { dev: active.dev, rx, tx, t: now };
+	}
+	else {
+		for (let k, v in hist.w)
+			hist.w[k] = put(v, ' ');
+	}
+
+	pingAll(up, slot);
+
+	let load = split(text('/proc/loadavg') || '0', ' '), m = meminfo();
+
+	hist.l = put(hist.l, encPct(+load[0] * 100 / CPUS));
+	hist.m = put(hist.m, m.MemTotal ? encPct(100 - m.MemAvailable * 100.0 / m.MemTotal) : ' ');
+}
+
+// -------------------------------------------------------------- discovery
+
+let known = {}, scanning = 0, own = [], neighbours = [];
+
+const url = (addr, k, path) => `${k.tls ? 'https' : 'http'}://${addr}${path}`;
+const fetch = (k) => [ 'uclient-fetch', '-q', ...(k.tls ? [ '--no-check-certificate' ] : []) ];
+const isAddr = (a) => match(a || '', /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+(:[0-9]+)?$/) != null;
+
+function verify(addr, done) {
+	let k = known[addr];
+
+	const end = () => {
+		if (done)
+			done(k);
+	};
+
+	k.tried = time();
+
+	run([ ...fetch(k), '-T', '2', '-O', '-', url(addr, k, '/wrthog/node.json') ], (code, s) => {
+		let j = code == 0 ? parse(s || '') : null;
+
+		// whatever answers here is a stranger, so look at the values as well
+		if (j?.app == 'wrthog' && match(`${j.id}`, /^[0-9a-zA-Z-]{4,36}$/) && match(`${j.version}`, /^[0-9a-zA-Z.-]{1,24}$/)) {
+			k.ok = true;
+			k.wrt = true;
+			k.id = j.id;
+			k.version = j.version;
+			k.api = j.api;
+			k.plain = !k.tls;
+
+			return end();
+		}
+
+		k.ok = false;
+
+		// nobody on port 80 or a redirect: maybe the device only talks https
+		if (code != 0 && code != 8 && !k.tls && !k.plain) {
+			k.tls = true;
+
+			return verify(addr, done);
+		}
+
+		// a web server, but no Wrthog: is it OpenWrt at all?
+		if (code == 0 || code == 8)
+			return run([ ...fetch(k), '-T', '2', '-O', '-', url(addr, k, '/') ], (code, s) => {
+				k.wrt = match(s || '', /cgi-bin\/luci/) != null;
+				k.tls = false;
+				end();
+			});
+
+		k.tls = false;
+		end();
+	});
+}
+
+function found(addr, via, name) {
+	if (!isAddr(addr))
+		return;
+
+	for (let o in own)
+		if (o.addr == addr)
+			return;
+
+	let k = known[addr] ??= { via: {}, ok: null };
+
+	k.via[via] = time();
+
+	if (name)
+		k.name = name;
+
+	if (!k.tried)
+		verify(addr);
+}
+
+// Look again from time to time, sooner at a device that was there before.
+function refresh() {
+	let now = time();
+
+	for (let addr in keys(known)) {
+		let k = known[addr], last = max(0, ...values(k.via));
+
+		if (!k.ok && now - last > 3600)
+			delete known[addr];
+		else if (k.tried && now - k.tried > (!k.ok && k.id ? 45 : 600))
+			verify(addr);
+	}
+}
+
+const list = (v) => type(v) == 'array' ? v : v != null ? [ v ] : [];
+
+function discover() {
+	own = ownAddresses();
+
+	for (let a in conf.nodes)
+		found(a, 'config');
+
+	refresh();
+
+	if (!conf.discovery)
+		return;
+
+	for (let a in keys(call('usteer', 'remote_hosts') || {}))
+		found(a, 'usteer');
+
+	let up = uplinks();
+
+	if (!up.router && up.wan[0]?.gw)
+		found(up.wan[0].gw, 'gateway');
+
+	if (has('umdns')) {
+		call('umdns', 'update');
+
+		for (let service, hosts in call('umdns', 'browse', { array: true }) || {})
+			if (service == '_wrthog._tcp')
+				for (let name, h in hosts)
+					for (let a in list(h.ipv4))
+						found(a, 'mdns', name);
+	}
+
+	if (which('lldpcli'))
+		run([ 'lldpcli', '-f', 'json0', 'show', 'neighbors' ], (code, s) => {
+			neighbours = [];
+
+			for (let l in parse(s || '')?.lldp || [])
+				for (let i in l.interface || [])
+					for (let c in i.chassis || []) {
+						let ip = null;
+
+						for (let m in c['mgmt-ip'] || [])
+							if (isAddr(m.value))
+								ip = m.value;
+
+						push(neighbours, { port: i.name, name: c.name?.[0]?.value, mac: c.id?.[0]?.value, addr: ip });
+
+						if (ip)
+							found(ip, 'lldp', c.name?.[0]?.value);
+					}
+		});
+}
+
+
+function toInt(a) {
+	let p = split(a, '.');
+
+	return p[0] * 16777216 + p[1] * 65536 + p[2] * 256 + +p[3];
+}
+
+const toAddr = (n) => sprintf('%d.%d.%d.%d', (n >> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255);
+
+// Asked for by the user: look at every address of the own network once.
+function scan() {
+	if (scanning)
+		return;
+
+	let mine = {}, router = uplinks().router;
+
+	own = ownAddresses();
+
+	for (let o in own)
+		mine[o.addr] = true;
+
+	for (let o in own) {
+		if (o.mask < 22 || (o.wan && router))
+			continue;
+
+		let size = 1 << (32 - o.mask), first = toInt(o.addr) & ~(size - 1);
+
+		for (let i = 1; i < size - 1; i++) {
+			let a = toAddr(first + i);
+
+			if (mine[a] || known[a]?.ok)
+				continue;
+
+			let fresh = !known[a];
+
+			known[a] ??= { via: {}, ok: null, plain: true };
+			scanning++;
+
+			verify(a, (k) => {
+				scanning--;
+
+				if (k.ok || k.wrt)
+					k.via.scan = time();
+				else if (fresh)
+					delete known[a];
+			});
+		}
+	}
+}
+
+// ----------------------------------------------------- who hangs on a port
+
+function links() {
+	let r = { ports: {}, own: [], lldp: neighbours };
+
+	for (let p in fs.glob('/sys/class/net/*/address')) {
+		let mac = text(p);
+
+		if (mac && mac != '00:00:00:00:00:00' && index(r.own, mac) < 0)
+			push(r.own, mac);
+	}
+
+	for (let b in fs.glob('/sys/class/net/*/bridge')) {
+		let br = split(b, '/')[4], port = {}, raw = fs.readfile(`/sys/class/net/${br}/brforward`) || '';
+
+		for (let p in fs.glob(`/sys/class/net/${br}/brif/*/port_no`))
+			port[int(text(p), 16) || hex(text(p))] = split(p, '/')[6];
+
+		for (let i = 0; i + 16 <= length(raw); i += 16) {
+			if (ord(raw, i + 7))
+				continue;
+
+			let mac = sprintf('%02x:%02x:%02x:%02x:%02x:%02x', ord(raw, i), ord(raw, i + 1), ord(raw, i + 2), ord(raw, i + 3), ord(raw, i + 4), ord(raw, i + 5));
+
+			r.ports[mac] = port[ord(raw, i + 6) | (ord(raw, i + 12) << 8)] || '?';
+		}
+	}
+
+	return r;
+}
+
+// --------------------------------------------------------------- traffic
+
+let traffic = null, trafficAt = 0;
+
+function trafficTable(s) {
+	let j = parse(s || ''), col = {}, r = {}, n = 0;
+
+	if (!j?.data)
+		return null;
+
+	for (let c in j.columns)
+		col[c] = n++;
+
+	for (let row in j.data) {
+		let mac = lc(row[col.mac]), app = row[col.layer7] || (row[col.port] ? `${row[col.proto]} ${row[col.port]}` : row[col.proto]), m = r[mac] ??= {}, e = m[app] ??= [ 0, 0 ];
+
+		e[0] += row[col.rx_bytes];
+		e[1] += row[col.tx_bytes];
+	}
+
+	// the biggest dozen per device is enough for a picture
+	for (let mac, m in r) {
+		let names = sort(keys(m), (a, b) => m[b][0] + m[b][1] - m[a][0] - m[a][1]);
+
+		for (let i = 12; i < length(names); i++) {
+			let rest = m['*'] ??= [ 0, 0 ];
+
+			rest[0] += m[names[i]][0];
+			rest[1] += m[names[i]][1];
+			delete m[names[i]];
+		}
+	}
+
+	return r;
+}
+
+// ----------------------------------------------------------------- service
+
+const allowed = (r) => {
+	if (type(r) != 'object' || (r.method != 'call' && r.method != 'list'))
+		return false;
+
+	let p = r.params;
+
+	if (r.method == 'list')
+		return true;
+
+	if (type(p) != 'array' || type(p[1]) != 'string' || type(p[2]) != 'string')
+		return false;
+
+	// no chains of relays, and no way to try the root password from here
+	if (p[1] == 'wrthog' && p[2] == 'relay')
+		return false;
+
+	if (p[1] == 'session')
+		return (p[2] == 'login' && p[3]?.username == 'wrthog') || p[2] == 'destroy' || p[2] == 'access';
+
+	return true;
+};
+
+const S = { ubus_rpc_session: '' };
+
+const service = {
+	info: {
+		args: { ...S },
+		call: (req) => {
+			let b = call('system', 'board') || {}, up = uplinks();
+
+			return req.reply({
+				api: API, version: VERSION, id: NODE.id, time: time(), step: STEP, keep: KEEP, have: hist.n,
+				host: b.hostname, cpus: CPUS, router: up.router, wan: map(up.wan, w => w.name),
+				caps: capabilities(), labels: conf.labels, addr: map(ownAddresses(), a => a.addr),
+				extra: map(fs.glob('/www/wrthog/extra/*.js'), f => replace(f, /^.*\//, ''))
+			});
+		}
+	},
+
+	nodes: {
+		args: { ...S },
+		call: (req) => {
+			let r = [];
+
+			for (let addr, k in known)
+				if (k.ok || length(k.via))
+					push(r, { addr, ok: k.ok, wrt: k.wrt, id: k.id, api: k.api, version: k.version, name: k.name, via: keys(k.via) });
+
+			return req.reply({ scanning, nodes: r });
+		}
+	},
+
+	history: {
+		args: { since: 0, ...S },
+		call: (req) => {
+			// "since" is the last slot the caller already has
+			let since = req.args.since || 0, n = since > 0 ? clamp(hist.t - since, 0, hist.n) : hist.n,
+			    cut = (s) => substr(s, length(s) - n), c = {}, r = {}, w = {};
+
+			if (n < 1)
+				return req.reply({ api: API, step: STEP, t: hist.t, n: 0 });
+
+			for (let mac, h in hist.c)
+				if (trim(cut(h.s)) != '')
+					c[mac] = { r: cut(h.r), s: cut(h.s), d: cut(h.d), u: cut(h.u) };
+
+			for (let k, v in hist.r)
+				r[k] = cut(v);
+
+			for (let k, v in hist.w)
+				w[k] = cut(v);
+
+			return req.reply({ api: API, step: STEP, t: hist.t, n, names: hist.names, wans: hist.wans, c, r, w, l: cut(hist.l), m: cut(hist.m) });
+		}
+	},
+
+	links: {
+		args: { ...S },
+		call: (req) => req.reply(links())
+	},
+
+	traffic: {
+		args: { ...S },
+		call: (req) => {
+			if (!which('nlbw'))
+				return req.reply({ available: false });
+
+			if (traffic && time() - trafficAt < 60)
+				return req.reply({ available: true, hosts: traffic });
+
+			req.defer();
+			run([ 'nlbw', '-c', 'json', '-g', 'mac,layer7' ], (code, s) => {
+				traffic = trafficTable(s) || traffic || {};
+				trafficAt = time();
+				req.reply({ available: true, hosts: traffic });
+			});
+		}
+	},
+
+	relay: {
+		args: { addr: '', body: '', ...S },
+		call: (req) => {
+			let addr = req.args.addr, k = known[addr], body = parse(req.args.body || '');
+
+			if (!k?.ok)
+				return req.reply({ error: 'unknown' });
+
+			for (let r in list(body))
+				if (!allowed(r))
+					return req.reply({ error: 'refused' });
+
+			if (!body || length(jobs) > 40)
+				return req.reply({ error: 'busy' });
+
+			req.defer();
+			run([ ...fetch(k), '-T', '8', '-O', '-', '--post-data=' + sprintf('%J', body), url(addr, k, '/ubus') ], (code, s) => {
+				req.reply(code == 0 && length(s) ? { body: s } : { error: 'unreachable' });
+			}, true);
+		}
+	},
+
+	// another device told the web interface about this address
+	probe: {
+		args: { addr: '', ...S },
+		call: (req) => {
+			let addr = req.args.addr;
+
+			own = ownAddresses();
+
+			if (isAddr(addr))
+				for (let o in own)
+					if (!o.wan || !uplinks().router) {
+						let m = ~((1 << (32 - o.mask)) - 1) & 0xffffffff;
+
+						if ((toInt(split(addr, ':')[0]) & m) == (toInt(o.addr) & m)) {
+							found(addr, 'peer');
+
+							return req.reply({ ok: true });
+						}
+					}
+
+			return req.reply({ error: 'refused' });
+		}
+	},
+
+	scan: {
+		args: { ...S },
+		call: (req) => { scan(); return req.reply({ scanning }); }
+	},
+
+	label: {
+		args: { key: '', name: '', icon: '', ...S },
+		call: (req) => {
+			let key = req.args.key, name = trim(replace(req.args.name || '', /[[:cntrl:]]/g, '')), icon = req.args.icon || '';
+
+			if (!match(key || '', /^[a-z0-9_]{1,40}$/) || key == 'main' || !match(icon, /^[a-z0-9_]{0,24}$/) || length(name) > 120)
+				return req.reply({ error: 'invalid' });
+
+			let c = cursor();
+
+			c.load('wrthog');
+			c.delete('wrthog', key);
+
+			if (name != '' || icon != '') {
+				c.set('wrthog', key, 'label');
+
+				if (name != '')
+					c.set('wrthog', key, 'name', name);
+
+				if (icon != '')
+					c.set('wrthog', key, 'icon', icon);
+			}
+
+			c.commit('wrthog');
+			loadConfig();
+
+			return req.reply({ labels: conf.labels });
+		}
+	}
+};
+
+if (!bus.publish('wrthog', service)) {
+	warn('wrthogd: cannot publish the ubus object\n');
+	exit(1);
+}
+
+// ------------------------------------------------------------------ timers
+
+let sampler, finder;
+
+sampler = uloop.timer(500, () => {
+	sample();
+	sampler.set((STEP - time() % STEP) * 1000 + 200);
+});
+
+finder = uloop.timer(1500, () => {
+	discover();
+	finder.set(60000);
+});
+
+// Newer ucode: hand the history over to the next start through RAM.
+if (uloop.signal)
+	for (let s in [ 'SIGTERM', 'SIGINT' ])
+		uloop.signal(s, () => {
+			if (hist.n > 1)
+				fs.writefile(`${TMP}/history.json`, sprintf('%J', hist));
+
+			uloop.end();
+		});
+
+uloop.run();
