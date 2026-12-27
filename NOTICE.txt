@@ -7,9 +7,6 @@ Wrthog contains:
 
 * Material Symbols by Google, Apache License 2.0
   https://github.com/google/material-design-icons
-* Roboto, Copyright 2011 The Roboto Project Authors, SIL Open Font License 1.1
-  (see OFL.txt), https://github.com/googlefonts/roboto-classic
-* Colours calculated with material-color-utilities by Google, Apache License 2.0
 * The list of manufacturers in vendors.js, made from oui-data, which packs the
   public list of the IEEE. BSD-2-Clause, https://github.com/silverwind/oui-data
 

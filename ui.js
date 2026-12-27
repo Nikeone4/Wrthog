@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Wrthog shell after Material Design 3: navigation, cards, lists, charts,
-// time bar, sheets. Pages are put together from whatever cards the modules
-// offer, so a page without cards does not show up at all.
+// Wrthog shell in the manner of an iPhone app: navigation, tabs, cards, lists,
+// charts, time bar, sheets. Pages are put together from whatever cards the
+// modules offer, so a page or a tab without cards does not show up at all.
+// There are three levels and never more: page, tab, sheet.
 
 'use strict';
 
@@ -13,7 +14,7 @@ const $ = WH.$ = (s, root) => (root || document).querySelector(s);
 
 // -------------------------------------------------------------------- state
 
-const S = WH.view = { page: 'home', t: null, range: 24, sheet: null, filter: 'all', sort: 'score', q: '' };
+const S = WH.view = { page: 'home', tab: {}, t: null, range: 24, sheet: null, filter: 'all', sort: 'score', q: '' };
 
 WH.isLive = () => S.t === null;
 // index of the sample that is on screen
@@ -38,6 +39,17 @@ WH.pct = (v) => v == null ? '–' : unit(num(v), '%');
 
 const icon = WH.icon = (name, cls) => raw(`<svg class="i ${cls || ''}" viewBox="0 -960 960 960" aria-hidden="true"><path d="${WH.icons[name] || WH.icons.devices_other}"/></svg>`);
 
+// what a symbol stands for has the same colour everywhere
+const TINT = {};
+const tint = (c, names) => names.split(' ').forEach((n) => { TINT[n] = `var(--t-${c})`; });
+
+tint('green', 'mobile tablet_mac watch stadia_controller call group shield lock');
+tint('gray', 'laptop_mac desktop_windows router dns memory devices_other print deployed_code hub');
+tint('purple', 'tv cast movie videocam');
+tint('red', 'speaker music_note');
+tint('orange', 'power lightbulb thermostat local_laundry_service kitchen oven_gen vacuum home_iot_device bolt solar_power ev_station mode_fan');
+tint('teal', 'yard pets toys directions_car forum');
+
 const act = (o) => o.act ? h` data-do="${o.act}"` : '';
 
 // one entry of a list: { icon, tone, color, title, sub, end, act, wrap }
@@ -45,7 +57,7 @@ WH.row = (o) => {
 	const tag = raw(o.act ? 'button' : 'div');
 
 	return h`<${tag} class="row ${o.act ? 'tap' : ''} ${o.wrap ? 'wrap' : ''}"${act(o)}>
-		${o.icon ? h`<span class="lead ${o.tone || ''}"${o.color ? h` style="background:${o.color};color:#fff"` : ''}>${icon(o.icon)}</span>` : ''}
+		${o.icon ? h`<span class="lead ${o.tone || ''}"${o.color || ((!o.tone || o.tone === 'primary') && TINT[o.icon]) ? h` style="background:${o.color || TINT[o.icon]}"` : ''}>${icon(o.icon)}</span>` : ''}
 		<span class="mid"><span class="t">${o.title}</span>${o.sub ? h`<span class="s">${o.sub}</span>` : ''}${o.bar != null ? h`<span class="meter"><i style="width:${clamp(o.bar, 1, 100)}%;${o.barColor ? raw('background:' + o.barColor) : ''}"></i></span>` : ''}</span>
 		${o.end ? h`<span class="end">${o.end}</span>` : ''}${o.more ? icon('chevron_right', 'more') : ''}</${tag}>`;
 };
@@ -184,13 +196,66 @@ const pages = WH.pages = [], cards = [], sheets = WH.sheets = {}, does = WH.does
 
 // several modules may ask for the same page
 WH.page = (p) => { if (pages.some((x) => x.id === p.id)) return; pages.push(p); pages.sort((a, b) => a.order - b.order); };
-// { page, id, order, when(), html(), wide }
+// { page, tab, id, order, when(), html(), wide }
 WH.card = (c) => { cards.push(c); cards.sort((a, b) => a.order - b.order); };
 
-const cardsOf = (id) => cards.filter((c) => c.page === id && (!c.when || c.when()));
+// the tabs of a page. A card that names none belongs to the first one.
+const TABS = WH.tabs = {
+	devices: [['clients', () => _('Clients')], ['infra', () => _('Infrastruktur')]],
+	wifi: [['ssids', () => _('Funknetze')], ['channels', () => _('Kanäle')], ['roaming', () => _('Roaming')]],
+	net: [['plan', () => _('Plan')], ['nets', () => _('Netze')], ['line', () => _('Internet')]],
+	traffic: [['use', () => _('Nutzung')], ['rules', () => _('Regeln')], ['filter', () => _('Filter')]],
+	setup: [['access', () => _('Zugang')], ['updates', () => _('Updates')], ['services', () => _('Dienste')], ['diagnose', () => _('Diagnose')]]
+};
+const tabOf = (c) => c.tab || (TABS[c.page] ? TABS[c.page][0][0] : null);
+const cardsOf = (id, tab) => cards.filter((c) => c.page === id && (!tab || tabOf(c) === tab) && (!c.when || c.when()));
 const visible = () => pages.filter((p) => !p.hidden && cardsOf(p.id).length);
 
-let pressed = false;
+WH.tabsOf = (id) => (TABS[id] || []).filter(([t]) => cardsOf(id, t).length);
+
+// { id, order, when(), icon, value(), text(), act }: the small squares of the
+// first page, never more than four
+const tiles = [];
+
+WH.tile = (t) => { tiles.push(t); tiles.sort((a, b) => a.order - b.order); };
+
+const tilesNow = () => tiles.filter((t) => !t.when || t.when()).slice(0, 4);
+
+WH.card({
+	page: 'home', id: 'tiles', order: 15,
+	when: () => tilesNow().length > 1,
+	html: () => h`<div class="tiles">${tilesNow().map((t) => h`<button class="tile tap" data-do="${t.act()}">${icon(t.icon)}<span><b>${t.value()}</b><span>${t.text()}</span></span></button>`)}</div>`
+});
+
+// an empty place for the time bar, right below the picture of the line
+WH.card({ page: 'home', id: 'time', order: 11, when: () => long(), html: () => '' });
+
+let pressed = false, pressedAt = 0, release = 0, late = false;
+
+// Areas stay in the bar once they were there. Values may be missing for a round,
+// and a bar that grows or shrinks moves the buttons away under the finger.
+const known = new Set(), real = new Set(), since = Date.now();
+
+function areas() {
+	const live = WH.transport === WH.live;
+
+	if (!known.size && live) (WH.keep('areas') || []).forEach((id) => known.add(id));
+	visible().forEach((p) => { known.add(p.id); real.add(p.id); });
+	if (live && net.readyAt && Date.now() - since > 60e3) {
+		const now = Array.from(real);
+
+		if (String(now) !== String(WH.keep('areas') || [])) WH.keep('areas', now);
+	}
+	return pages.filter((p) => !p.hidden && (known.has(p.id) || p.id === S.page));
+}
+
+// the same for the tabs of a page
+const knownTabs = new Set();
+
+function tabsNow(id) {
+	WH.tabsOf(id).forEach(([t]) => knownTabs.add(id + '/' + t));
+	return (TABS[id] || []).filter(([t]) => knownTabs.has(id + '/' + t) || S.tab[id] === t);
+}
 
 // Update only what changed. Text being typed and pressed buttons stay untouched.
 function paint(root, parts) {
@@ -222,36 +287,120 @@ let queued = 0;
 
 const render = WH.render = () => {
 	cancelAnimationFrame(queued);
-	queued = requestAnimationFrame(renderNow);
+	// new values wait until the finger is up, so nothing moves away under it
+	queued = requestAnimationFrame(() => { if (pressed && Date.now() - pressedAt < 5000) late = true; else renderNow(); });
 };
+
+// The connection may hiccup: keep the page for a while instead of covering it.
+let lost = 0;
+
+function covered() {
+	if (net.entry.state !== 'down') { lost = 0; return net.entry.state !== 'ok'; }
+	lost = lost || Date.now();
+	return !net.readyAt || Date.now() - lost > 20e3;
+}
+
+// Safari does not hold the position when something above grows or shrinks.
+function hold(root, change) {
+	const top = root.scrollTop, edge = root.getBoundingClientRect().top;
+	const e = top > 0 && Array.from(root.children).find((x) => x.getBoundingClientRect().bottom > edge), at = e && e.getBoundingClientRect().top;
+
+	change();
+	if (!e || !e.isConnected) return;
+
+	const off = e.getBoundingClientRect().top - at;
+
+	if (Math.abs(off) >= 1) root.scrollTop += off;
+}
+
+let drawn = '', bar = '', strips = '';
 
 function renderNow() {
 	if (!net.entry) return;
 
-	const login = net.entry.state === 'login', shown = visible();
+	const login = net.entry.state === 'login', cover = covered();
 
-	document.body.classList.toggle('locked', net.entry.state !== 'ok');
+	late = false;
+
+	document.body.classList.toggle('locked', cover);
 	$('#gate').hidden = !login;
 	if (login && net.entry.stale && !$('#problem').textContent) $('#problem').textContent = _('Nach dem Update bitte einmal neu anmelden.');
-	$('#wait').hidden = login || net.entry.state === 'ok';
+	$('#wait').hidden = login || !cover;
 	if (net.entry.state === 'down') $('#wait p').textContent = _('Keine Verbindung. Ich versuche es weiter.');
-	if (net.entry.state !== 'ok') return;
+	if (cover) return;
 
-	const page = pages.find((p) => p.id === S.page && (p.hidden || shown.includes(p))) || shown[0];
+	if (!pages.some((p) => p.id === S.page)) S.page = pages[0].id;
 
-	S.page = page.id;
+	const page = pages.find((p) => p.id === S.page), gone = net.entry.state === 'down', shown = areas();
 
-	const nav = String(h`${shown.map((p) => h`<button class="tap" data-do="go|${p.id}"${p.id === page.id ? raw(' aria-current="page"') : ''}><span class="pill">${icon(p.id === page.id ? p.icon + '_fill' : p.icon)}</span><span>${p.title()}</span></button>`)}`);
+	const tabs = tabsNow(page.id), tab = (tabs.find(([t]) => t === S.tab[page.id]) || tabs[0] || [null])[0], strip = $('#tabs');
+	const names = tabs.length > 1 ? page.id + tabs.map(([t, title]) => t + title()).join('|') : '';
 
-	if ($('#nav')._html !== nav) $('#nav').innerHTML = $('#nav')._html = nav;
+	document.body.dataset.page = page.id;
+	if (strips !== names) {
+		strips = names;
+		strip.innerHTML = names ? String(h`${tabs.map(([t, title]) => h`<button data-do="go|${page.id}|${t}">${title()}</button>`)}`) : '';
+		strip.hidden = !names;
+	}
+	// only mark the button, do not replace what was just tapped
+	if (names) tabs.forEach(([t], i) => { if (t === tab) strip.children[i].setAttribute('aria-current', 'true'); else strip.children[i].removeAttribute('aria-current'); });
 
 	const waiting = Array.from(net.nodes.values()).filter((n) => n.state === 'login' || n.state === 'found' || (n.state === 'seen' && !n.foreign)).length;
 
-	$('#title').textContent = page.hidden ? page.title() : 'Wrthog';
-	$('#source').textContent = WH.demo && WH.transport === WH.demo ? _('Beispielnetz, erfundene Werte') : _('über {name}', { name: net.entry.label });
-	$('#gear').innerHTML = String(h`${icon(S.page === 'setup' ? 'settings_fill' : 'settings')}${waiting ? h`<i>${waiting}</i>` : ''}`);
+	// the settings have their own button at the top of a phone
+	const all = shown.concat(pages.filter((p) => p.id === 'setup')), nav = all.map((p) => p.id + p.title()).join('|');
 
-	paint($('#page'), cardsOf(page.id).map((c) => ({ key: c.id, wide: c.wide, html: c.html() })));
+	if (bar !== nav) {
+		bar = nav;
+		$('#nav').innerHTML = String(h`<div class="brand"><svg class="logo" aria-hidden="true"><use href="#logo"/></svg>Wrthog</div>${all.map((p) => h`<button class="tap ${p.hidden ? 'sys' : ''}" data-do="go|${p.id}"><span class="sign">${icon(p.icon)}</span><span>${p.title()}</span></button>`)}`);
+	}
+	all.forEach((p, i) => {
+		const b = $('#nav').children[i + 1], on = p === page, count = p.hidden && waiting ? waiting : 0;
+
+		if (b._on !== on) {
+			b._on = on;
+			if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+			b.firstElementChild.innerHTML = String(icon(on ? p.icon + '_fill' : p.icon));
+		}
+		if ((b._count || 0) !== count) {
+			b._count = count;
+			if ($('i', b)) $('i', b).remove();
+			if (count) b.insertAdjacentHTML('beforeend', `<i>${count}</i>`);
+		}
+	});
+
+	$('#title').textContent = page.title();
+	$('#source').textContent = gone ? _('Keine Verbindung. Ich versuche es weiter.') : WH.demo && WH.transport === WH.demo ? _('Beispielnetz, erfundene Werte') : _('über {name}', { name: net.entry.label });
+	const gear = String(h`${icon(S.page === 'setup' ? 'settings_fill' : 'settings')}${waiting ? h`<i>${waiting}</i>` : ''}`);
+
+	if ($('#gear')._html !== gear) $('#gear').innerHTML = $('#gear')._html = gear;
+
+	const time = $('#time');
+
+	// the bar must not vanish together with a card
+	if (page.id !== 'home' && time.parentNode !== document.body) document.body.append(time);
+
+	const root = $('#page'), here = page.id + '/' + tab, same = drawn === here;
+
+	// while the connection is gone, the last values stay
+	if (!gone || !same) {
+		const parts = cardsOf(page.id, tab).map((c) => ({ key: c.id, wide: c.wide, html: c.html() }));
+
+		if (!parts.length) parts.push({ key: 'empty', wide: true, html: h`<div class="panel"><p>${_('Hier fehlen gerade Werte. Sie erscheinen, sobald sie da sind.')}</p></div>` });
+		if (same) hold(root, () => paint(root, parts));
+		else {
+			// a page that is still gliding would carry its speed into the next one
+			root.style.overflowY = 'hidden';
+			paint(root, parts);
+			root.scrollTop = 0;
+			root.style.overflowY = '';
+			drawn = here;
+		}
+	}
+
+	const slot = page.id === 'home' && $('#page [data-key=time]');
+
+	if (slot && time.parentNode !== slot) slot.append(time);
 	paintSheet();
 	paintTime();
 }
@@ -278,11 +427,17 @@ WH.close = () => { if (sheets.leave) sheets.leave(); S.sheet = null; render(); }
 
 WH.setTime = (t) => { S.t = t; renderNow(); };
 
-function paintTime() {
-	const [t0, t1] = span(), long = t1 - t0 > 180e3 && S.page !== 'setup', bar = $('#time'), live = S.t === null;
+const long = () => { const [a, b] = span(); return b - a > 180e3; };
 
-	bar.hidden = !long;
-	if (!long) return;
+// On the first page the bar belongs to the picture of the line. Elsewhere it
+// only floats in when somebody looks at the past.
+function paintTime() {
+	const [t0, t1] = span(), live = S.t === null, on = long() && (S.page === 'home' || !live);
+
+	$('#time').hidden = !on;
+	document.body.classList.toggle('past', on && S.page !== 'home');
+	document.body.classList.toggle('timed', on && S.page === 'home');
+	if (!on) return;
 	if (!live && S.t < t0) S.t = t0;
 
 	const slider = $('#slider'), at = live ? 1000 : Math.round((S.t - t0) / (t1 - t0) * 1000);
@@ -319,9 +474,11 @@ does.undo = () => { const f = undo; $('#snack').innerHTML = ''; if (f) f(); };
 
 // ------------------------------------------------------------------ actions
 
-does.go = (id) => { S.page = id; S.sheet = null; if (sheets.leave) sheets.leave(); location.hash = id; $('#page').scrollTop = 0; renderNow(); };
+const place = (hash) => { const [id, tab] = hash.replace(/^#/, '').split('/'); if (!pages.some((p) => p.id === id)) return false; S.page = id; S.tab[id] = tab || null; return true; };
+
+does.go = (id, tab) => { place(id + '/' + (tab || '')); S.sheet = null; if (sheets.leave) sheets.leave(); location.hash = id + (tab ? '/' + tab : ''); drawn = ''; renderNow(); };
 does.setup = () => does.go(S.page === 'setup' ? 'home' : 'setup');
-does.open = (id, arg) => WH.open(id, arg);
+does.open = (id, ...arg) => WH.open(id, arg.length ? arg.join('|') : undefined);
 does.close = () => WH.close();
 does.live = () => WH.setTime(null);
 does.at = (t) => { const v = +t, st = net.store; if (st.T.length && v < span()[0]) S.range = 24; WH.setTime(v); };
@@ -352,11 +509,15 @@ document.addEventListener('click', (e) => {
 	pressed = false;
 
 	if (does[name]) does[name](...args);
+	if (late) render();
 });
 
 // ripple and "do not touch what is being pressed"
 document.addEventListener('pointerdown', (e) => {
+	// the last tap must not end this one
+	clearTimeout(release);
 	pressed = e.target;
+	pressedAt = Date.now();
 
 	const b = e.target.closest && e.target.closest('.tap');
 
@@ -370,7 +531,10 @@ document.addEventListener('pointerdown', (e) => {
 	setTimeout(() => s.remove(), 550);
 }, true);
 
-for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => setTimeout(() => { pressed = false; }, 350), true);
+for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => {
+	clearTimeout(release);
+	release = setTimeout(() => { pressed = false; if (late) render(); }, 350);
+}, true);
 
 document.addEventListener('keydown', (e) => {
 	if (e.key === 'Escape' && S.sheet) WH.close();
@@ -397,9 +561,9 @@ document.addEventListener('change', (e) => {
 WH.inputs = {};
 
 addEventListener('hashchange', () => {
-	const id = location.hash.slice(1);
+	const now = S.page + (S.tab[S.page] ? '/' + S.tab[S.page] : '');
 
-	if (id && id !== S.page && pages.some((p) => p.id === id)) { S.page = id; S.sheet = null; renderNow(); }
+	if (location.hash.slice(1) !== now && place(location.hash)) { S.sheet = null; renderNow(); }
 });
 
 // ------------------------------------------------------------------- set up
@@ -408,7 +572,7 @@ WH.on('boot', () => {
 	document.querySelectorAll('[data-t]').forEach((e) => { e.textContent = _(e.dataset.t); });
 	document.querySelectorAll('[data-label]').forEach((e) => e.setAttribute('aria-label', _(e.dataset.label)));
 	document.querySelectorAll('[data-icon]').forEach((e) => { e.innerHTML = String(icon(e.dataset.icon)); });
-	if (location.hash.slice(1)) S.page = location.hash.slice(1);
+	place(location.hash);
 
 	$('#gate').onsubmit = async (e) => {
 		e.preventDefault();

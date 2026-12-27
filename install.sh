@@ -10,7 +10,7 @@
 #   sh wrthog.sh /tmp/wrthog [de|en]                 from a folder
 #   sh /www/wrthog/install.sh remove             take everything away again
 
-VERSION=0.7.1
+VERSION=0.7.2
 WWW=/www/wrthog
 ACL=/usr/share/rpcd/acl.d
 KEEP=/lib/upgrade/keep.d/wrthog

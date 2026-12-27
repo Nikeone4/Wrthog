@@ -118,10 +118,10 @@ WH.special.contenthours = (el) => {
 		max = Math.max(max, sum);
 	}
 
-	const step = (w - 50) / n, bar = Math.min(28, step - 2), base = H - 20, Y = (v) => v / max * (H - 34);
+	const step = (w - 60) / n, bar = Math.min(28, step - 2), base = H - 20, Y = (v) => v / max * (H - 34);
 	let g = '';
 
-	for (const f of [0, 0.5, 1]) g += `<line class="grid" x1="0" x2="${w - 50}" y1="${base - Y(max * f)}" y2="${base - Y(max * f)}"/><text x="${w - 44}" y="${H - 16 - Y(max * f)}">${f ? WH.esc(WH.volume(max * f)) : '0'}</text>`;
+	for (const f of [0, 0.5, 1]) g += `<line class="grid" x1="0" x2="${w - 60}" y1="${base - Y(max * f)}" y2="${base - Y(max * f)}"/><text x="${w - 54}" y="${H - 16 - Y(max * f)}">${f ? WH.esc(WH.volume(max * f)) : '0'}</text>`;
 	rows.forEach((r, i) => {
 		const px = i * step + (step - bar) / 2, at = new Date(r.hour * 3600e3).getHours(), keys = only ? Object.keys(r.p) : order.filter((k) => r.p[k]);
 		let y = base;

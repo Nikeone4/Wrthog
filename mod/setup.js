@@ -9,7 +9,7 @@
 
 const { h, raw, _, net } = WH;
 
-WH.page({ id: 'setup', order: 99, hidden: true, icon: 'settings', title: () => _('Einstellungen') });
+WH.page({ id: 'setup', order: 99, hidden: true, icon: 'settings', title: () => _('System') });
 
 // ------------------------------------------------------------------ devices
 
@@ -45,7 +45,7 @@ const need = (m) => m.pkg || null, askable = () => WH.sortedNodes().filter((n) =
 const state = (m, n) => n.active.includes(m) ? 'on' : 'off';
 
 WH.card({
-	page: 'setup', id: 'modules', order: 30,
+	page: 'setup', tab: 'services', id: 'modules', order: 30,
 	html: () => {
 		const l = askable();
 
@@ -83,19 +83,27 @@ const LANGS = [['', () => _('automatisch')], ['de', () => 'Deutsch'], ['en', () 
 
 WH.card({
 	page: 'setup', id: 'view', order: 40,
-	html: () => h`${WH.head(_('Anzeige'))}<div class="panel"><label class="field" style="margin-top:0">${_('Sprache')}<select data-change="lang">${LANGS.map(([k, t]) => h`<option value="${k}"${raw((WH.keep('lang') || '') === k ? ' selected' : '')}>${t()}</option>`)}</select></label><p style="margin-top:12px">${_('Hell oder dunkel richtet sich nach deinem Gerät.')}</p></div>`
+	html: () => h`${WH.head(_('Anzeige'))}<div class="panel"><label class="field" style="margin-top:0">${_('Sprache')}<select data-change="lang">${LANGS.map(([k, t]) => h`<option value="${k}"${raw((WH.keep('lang') || '') === k ? ' selected' : '')}>${t()}</option>`)}</select></label><p style="margin-top:12px">${_('Hell oder dunkel richtet sich nach deinem Gerät.')}</p>${WH.transport === WH.live ? h`<div class="btns">${WH.button(_('Abmelden'), { act: 'leave', icon: 'logout' })}</div>` : ''}</div>`
 });
 
 WH.inputs.lang = (v) => { WH.keep('lang', v || null); location.reload(); };
 
 WH.card({
-	page: 'setup', id: 'about', order: 50,
-	html: () => h`${WH.head(_('Über Wrthog'))}<div class="panel"><p>${_('Version {v}. Alle Messwerte bleiben in deinem Netz. Der Verlauf liegt nur im Arbeitsspeicher der Geräte und wird nie in den Flash geschrieben.', { v: WH.version })}</p><p style="margin-top:8px">${_('Wrthog steht unter der Apache-Lizenz 2.0. Symbole: Material Symbols (Apache 2.0). Schrift: Roboto (SIL Open Font License 1.1).')}</p><p style="margin-top:8px">${_('Kein Produkt von OpenWrt oder Ubiquiti.')}</p>${WH.transport === WH.live ? h`<div class="btns">${WH.button(_('Abmelden'), { act: 'leave', icon: 'logout' })}</div>` : ''}</div>`
+	page: 'setup', tab: 'updates', id: 'about', order: 50,
+	html: () => h`${WH.head(_('Über Wrthog'))}<div class="panel"><p>${_('Version {v}. Alle Messwerte bleiben in deinem Netz. Der Verlauf liegt nur im Arbeitsspeicher der Geräte und wird nie in den Flash geschrieben.', { v: WH.version })}</p><p style="margin-top:8px">${_('Wrthog steht unter der Apache-Lizenz 2.0. Symbole: Material Symbols (Apache 2.0).')}</p><p style="margin-top:8px">${_('Kein Produkt von OpenWrt oder Ubiquiti.')}</p></div>`
 });
 
 WH.does.leave = () => WH.leave();
 
 // ------------------------------------------------------------------- search
+
+// what people call a thing -> where it is
+const WORDS = [
+	[() => _('Kanal, Kanalbreite, Frequenz, Funkzeit'), 'wifi', 'channels'], [() => _('SSID, WLAN-Name, Gäste, WPA'), 'wifi', 'ssids'], [() => _('Wechsel, 802.11r, usteer, DAWN'), 'wifi', 'roaming'],
+	[() => _('VLAN, Adressbereich, Anschlüsse'), 'net', 'nets'], [() => _('Topologie, Aufbau, Verkabelung'), 'net', 'plan'], [() => _('Glasfaser, Antwortzeit, Ausfall, Leitung'), 'net', 'line'],
+	[() => _('Access Points, Router, Vergleich'), 'devices', 'infra'], [() => _('Datenmenge, Streaming, Spiele'), 'traffic', 'use'], [() => _('Schlafenszeit, Internet-Pause, Kinder'), 'traffic', 'rules'], [() => _('Werbung, Adblock, banIP, Schutz'), 'traffic', 'filter'],
+	[() => _('Anmelden, Passwort, Gerät hinzufügen, Sprache'), 'setup', 'access'], [() => _('Version, Lizenz, aktualisieren'), 'setup', 'updates'], [() => _('Module, Pakete, Tailscale, SQM'), 'setup', 'services'], [() => _('Fehler, Auslastung, Bericht, prüfen'), 'setup', 'diagnose']
+];
 
 let text = '';
 
@@ -114,7 +122,12 @@ WH.sheets.find = () => {
 	const q = text.trim().toLowerCase(), i = WH.i(), hit = (...x) => x.filter(Boolean).join(' ').toLowerCase().includes(q), rows = [];
 
 	if (q) {
-		WH.pages.forEach((p) => { if (hit(p.title())) rows.push(WH.row({ icon: p.icon, title: p.title(), sub: _('Seite'), more: true, act: 'go|' + p.id })); });
+		WH.pages.forEach((p) => {
+			const tabs = WH.tabsOf(p.id);
+
+			if (!tabs.length && hit(p.title())) rows.push(WH.row({ icon: p.icon, tone: 'primary', title: p.title(), sub: _('Seite'), more: true, act: 'go|' + p.id }));
+			for (const [t, title] of tabs) { const w = (WORDS.find((x) => x[1] === p.id && x[2] === t) || [() => ''])[0](); if (hit(p.title(), title(), w)) rows.push(WH.row({ icon: p.icon, tone: 'primary', wrap: true, title: title(), sub: [p.title(), w].filter(Boolean).join(': '), more: true, act: `go|${p.id}|${t}` })); }
+		});
 		WH.sortedNodes().forEach((n) => { if (hit(n.label, n.name, n.addr, n.board.model)) rows.push(WH.nodeRow(n, i)); });
 		Array.from(net.clients.values()).filter((c) => { const x = WH.identify(c); return hit(WH.clientName(c), c.hint, c.ip, c.mac, x.vendor, x.model, WH.tagsOf(c).map(WH.tagName).join(' ')); }).sort((a, b) => (WH.where(b, i) ? 1 : 0) - (WH.where(a, i) ? 1 : 0)).slice(0, 30).forEach((c) => rows.push(WH.clientRow(c, i)));
 		WH.modules.forEach((m) => { if (hit(m.title())) rows.push(WH.row({ icon: m.icon, title: m.title(), sub: _('Modul'), more: true, act: 'open|module|' + m.id })); });
@@ -122,8 +135,8 @@ WH.sheets.find = () => {
 	return {
 		title: _('Suchen'),
 		parts: [
-			{ key: 'q', html: h`<label class="search">${WH.icon('search')}<input id="find" type="search" data-input="find" placeholder="${_('Gerät, Hersteller, Tag oder Seite')}" aria-label="${_('Suchen')}" autocomplete="off"></label>` },
-			{ key: 'r', html: q ? WH.list(rows, _('Nichts gefunden.')) : h`<p class="note">${_('Suche nach Namen, IP- oder MAC-Adresse.')}</p>` }
+			{ key: 'q', html: h`<label class="search">${WH.icon('search')}<input id="find" type="search" data-input="find" placeholder="${_('Gerät oder Einstellung suchen')}" aria-label="${_('Suchen')}" autocomplete="off"></label>` },
+			{ key: 'r', html: q ? WH.list(rows, _('Nichts gefunden.')) : h`<p class="note">${_('Suche nach Namen, IP- oder MAC-Adresse, nach Kanal, VLAN oder Werbung.')}</p>` }
 		]
 	};
 };

@@ -115,13 +115,13 @@ const ready = (n) => n.state === 'found' || (n.state === 'login' && !n.wrong);
 
 const mine = () => WH.sortedNodes().filter((n) => n.state !== 'seen' && n.state !== 'found'), fresh = WH.fresh = () => WH.sortedNodes().filter((n) => n.state === 'login' || n.state === 'found' || (n.state === 'seen' && !n.foreign));
 
-WH.card({
-	page: 'home', id: 'nodes', order: 40,
-	html: () => { const i = WH.i(); return h`${WH.head(_('Netzwerkgeräte'))}${WH.list(mine().map((n) => WH.nodeRow(n, i)))}`; }
-});
+const nodeList = () => { const i = WH.i(); return WH.list(mine().map((n) => WH.nodeRow(n, i))); };
 
-WH.card({
-	page: 'home', id: 'found', order: 20,
+WH.card({ page: 'home', id: 'nodes', order: 40, html: () => h`${WH.head(_('Infrastruktur'))}${nodeList()}` });
+WH.card({ page: 'devices', tab: 'infra', id: 'nodes', order: 10, html: () => h`${WH.head(_('Netzwerkgeräte'))}${nodeList()}` });
+
+for (const at of [{ page: 'home', order: 20 }, { page: 'devices', tab: 'infra', order: 20 }]) WH.card({
+	...at, id: 'found',
 	when: () => fresh().length > 0,
 	html: () => {
 		const l = fresh();
@@ -142,10 +142,11 @@ WH.findings = (i) => {
 WH.card({
 	page: 'home', id: 'look', order: 30,
 	html: () => {
-		const l = WH.findings(WH.i());
+		// one list: first what is wrong, then what could be better
+		const l = WH.findings(WH.i()), more = WH.better ? WH.better() : { rows: [] };
 
-		return h`${WH.head(l.length ? _('Das solltest du dir ansehen') : _('Zustand'))}${l.length
-			? WH.list(l.slice(0, 6).map((f) => WH.row({ icon: f.icon || 'priority_high', tone: f.tone, title: f.title, sub: f.text, act: f.act, more: !!f.act, wrap: true })))
+		return h`${WH.head(l.length + more.rows.length ? _('Zu tun') : _('Zustand'), more.button)}${l.length + more.rows.length
+			? WH.list(l.slice(0, 6).map((f) => WH.row({ icon: f.icon || 'priority_high', tone: f.tone, title: f.title, sub: f.text, act: f.act, more: !!f.act, wrap: true })).concat(more.rows))
 			: WH.list([WH.row({ icon: 'check', tone: 'good', title: _('Alles in Ordnung'), sub: _('Kein Gerät und kein Access Point fällt auf.'), wrap: true })])}`;
 	}
 });

@@ -249,12 +249,12 @@ WH.sheets.report = () => ({ title: _('Bericht'), parts: [
 ] });
 
 WH.card({
-	page: 'setup', id: 'diagnose', order: 27,
+	page: 'setup', tab: 'diagnose', id: 'diagnose', order: 27,
 	when: () => WH.sortedNodes().some((n) => n.online && n.trace),
 	html: () => h`${WH.head(_('Diagnose'))}${WH.list([
-		WH.row({ icon: 'radar', tone: 'primary', title: _('Netz prüfen'), sub: check ? results().some((x) => x.tone === 'bad') ? _('zuletzt mit Fehlern') : _('zuletzt alles in Ordnung') : _('Leitung, DNS, Werbeblocker und Speicher'), more: true, act: 'open|check' }),
+		WH.row({ icon: 'radar', tone: 'primary', title: _('Netz prüfen'), sub: check ? results().some((x) => x.tone === 'bad') ? _('zuletzt mit Fehlern') : _('zuletzt alles in Ordnung') : _('Leitung, DNS, Werbeblocker und Speicher'), wrap: true, more: true, act: 'open|check' }),
 		...WH.sortedNodes().filter((n) => n.online && n.trace).map((n) => { const l = recent(n, 24); return WH.row({ icon: 'speed', tone: l.length > 3 ? 'warn' : 'good', title: _('Auslastung von {name}', { name: n.label }), sub: !l.length ? _('keine Lastspitzen') : l.length === 1 ? _('1 Lastspitze in 24 Stunden') : _('{n} Lastspitzen in 24 Stunden', { n: l.length }), more: true, act: 'open|busy|' + n.id }); }),
-		WH.row({ icon: 'content_copy', tone: 'primary', title: _('Bericht erstellen'), sub: _('Zum Kopieren, ohne Namen und Adressen'), more: true, act: 'open|report' })])}`
+		WH.row({ icon: 'content_copy', tone: 'primary', title: _('Bericht erstellen'), sub: _('Zum Kopieren, ohne Namen und Adressen'), wrap: true, more: true, act: 'open|report' })])}`
 });
 
 })();

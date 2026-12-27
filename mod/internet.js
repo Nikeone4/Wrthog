@@ -13,7 +13,7 @@ const { h, _, net, num } = WH, st = net.store;
 // { node, lines: [{ name, dev, ip, gw, dns, metric, up, since, mobile, cgnat, nat }], active }
 WH.wan = null;
 
-WH.page({ id: 'net', order: 2, icon: 'account_tree', title: () => _('Netz') });
+WH.page({ id: 'net', order: 4, icon: 'account_tree', title: () => _('Netzwerk') });
 
 const isDefault = (r) => r.target === '0.0.0.0' && !r.mask;
 const between = (ip, a, bits) => { const n = (x) => x.split('.').reduce((s, p) => s * 256 + +p, 0), d = 2 ** (32 - bits); return Math.floor(n(ip) / d) === Math.floor(n(a) / d); };
@@ -193,13 +193,13 @@ WH.lineRows = () => WH.wan.lines.map((l) => WH.row({
 }));
 
 WH.card({
-	page: 'net', id: 'lines', order: 20,
+	page: 'net', tab: 'line', id: 'lines', order: 20,
 	when: () => !!WH.wan,
 	html: () => h`${WH.head(_('Internetzugang'))}${WH.list(WH.lineRows())}`
 });
 
 WH.card({
-	page: 'net', id: 'latency', order: 30,
+	page: 'net', tab: 'line', id: 'latency', order: 30,
 	when: () => !!WH.wan && (st.get('w/l') || []).some((x) => x != null),
 	html: () => h`${WH.head(_('Antwortzeit'))}<div class="panel">${WH.chart('lat', { h: 130, unit: 'ms', floor: 20, label: _('Antwortzeit bis zum Anbieter'), bands: WH.outages, series: [{ name: _('Antwortzeit'), key: 'w/l', color: 'var(--down)' }] })}<div class="legend"><span>${_('Millisekunden bis zum Anbieter, ein Wert je Minute')}</span></div></div>`
 });
@@ -224,7 +224,7 @@ WH.inputs.lineName = (v, el) => WH.setLabel('w_' + el.dataset.id, v.trim(), '');
 WH.rules.push((i) => {
 	if (!WH.wan) return [];
 
-	const s = state(i), r = [], act = 'go|net';
+	const s = state(i), r = [], act = 'go|net|line';
 
 	if (s.gone) r.push({ tone: 'bad', icon: 'cloud_off', title: _('Kein Internet'), text: _('Keine Leitung antwortet'), act });
 	else if (s.x > 5) r.push({ tone: 'warn', icon: 'network_check', title: _('Die Internetleitung verliert Pakete'), text: _('{p} Verlust', { p: WH.pct(s.x) }), act });

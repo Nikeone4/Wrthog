@@ -122,7 +122,7 @@ const members = (x, i) => WH.online(i).filter((c) => WH.netOf(c, i) === x);
 const count = (n) => n === 1 ? _('1 Gerät') : _('{n} Geräte', { n });
 
 WH.card({
-	page: 'net', id: 'nets', order: 15,
+	page: 'net', tab: 'nets', id: 'nets', order: 15,
 	when: () => list.length > 0,
 	html() {
 		const i = WH.i();
