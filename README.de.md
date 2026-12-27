@@ -50,8 +50,6 @@ sagt, wo es hängt. Dann Routing und Firewall, in einfachen Sätzen und als voll
 und ein leichter Angriffsschutz. Er prüft keine Paketinhalte, ist also kein
 volles IPS.
 
-Der Name spricht sich wie „Warthog“, also Warzenschwein. Nur mit WRT drin.
-
 ## Installieren
 
 Per SSH auf dem Access Point oder Router anmelden und diese Zeile einfügen:

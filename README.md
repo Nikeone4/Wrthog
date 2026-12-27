@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/logo.svg" width="112" alt=""></p>
 <h1 align="center">Wrthog</h1>
-<p align="center">See and understand your OpenWrt network.<br>Say it like <i>warthog</i>, the animal with WRT in it.</p>
+<p align="center">See and understand your OpenWrt network.</p>
 <p align="center"><img src="docs/screens.png" alt="Overview, devices, network map and traffic on a phone, light and dark"></p>
 
 Clients, access points, roaming, channels, internet lines and traffic of all
