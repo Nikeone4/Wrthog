@@ -23,6 +23,13 @@ kann sie pausieren. Einzelnen Geräten oder allen mit einem Tag gibst du eine
 Internet-Pause oder eine Schlafenszeit. Störungen aus dem Systemprotokoll
 erklärt Wrthog in einfachen Worten.
 
+Ein Flugschreiber hält fest, welches Programm ein Gerät auslastet, erkennt
+einen Takt darin und sagt, was hilft. Dazu gibt es eine Netzprüfung und einen
+Bericht zum Weitergeben, ohne Namen und Adressen. SSH brauchst du dafür nicht.
+
+Als Nächstes kommen: WLANs und VLANs zentral anlegen, DHCP und DNS auf dem
+Router, dann Routing und Firewall, in einfachen Sätzen und als volle Tabelle.
+
 Der Name spricht sich wie „Warthog“, also Warzenschwein. Nur mit WRT drin.
 
 ## Installieren

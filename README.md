@@ -41,6 +41,11 @@ and German. ([Kurzfassung auf Deutsch](README.de.md))
 * **Faults:** what the system log complains about, in plain words and with what
   helps: a full memory, crashes, radar, a loose cable, a wrong Wi-Fi password
 
+* **Diagnosis without SSH:** a flight recorder writes down which program keeps
+  a device busy, finds a rhythm in it and says what helps. A network check for
+  line, DNS and ad blocker, and a report without names or addresses to pass on
+* **Updates:** one button for all devices, with a way back
+
 Networks and VLANs are only shown so far. Radio settings, services and internet
 breaks can be changed as well, if you allow it during the installation.
 
@@ -130,6 +135,18 @@ when nobody has a break. It works on the router only, for traffic that leaves
 through an internet line. Phones may use another random MAC address per network;
 switch that off on the children's devices, or they show up as new ones.
 
+### Flight recorder
+
+Once a minute `wrthogd` reads `/proc` and compares: how busy was the processor,
+with what (programs, network, storage, or taken away by the host of a virtual
+machine), and which programs were it. When it gets busy, that is kept as a load
+peak, the last 40 of them. Only names of programs are stored, never their
+arguments, and only in RAM. "Load" in the interface means this real use of the
+processor. In a test it needed 0.07 seconds of processor time in five minutes.
+
+There is no way to run commands through the web interface, on purpose. The
+network check always asks the same questions, and anything else needs SSH.
+
 ### Services
 
 Wrthog starts, stops, pauses and restarts services through their init scripts.
@@ -156,6 +173,18 @@ per device, service and hour.
 Services that netifyd does not know are in `files/www/wrthog/services.json`.
 The way netifyd counts was learned from the notes of
 [luci-app-appflow](https://github.com/VolanticSystems/luci-app-appflow).
+
+## What comes next
+
+1. WLANs and VLANs in one place: create, assign ports, one password per
+   network on the same SSID, single clients into a network
+2. DHCP and DNS on the router: ranges, fixed addresses, own names
+3. Routing and firewall, in plain sentences ("the TV may not reach the
+   cameras") and as a full table for experts
+4. Remote access with WireGuard, messages when something fails
+
+Every change will have to take itself back if the device cannot be reached
+afterwards, as the radio settings do today.
 
 ## Write a module
 
