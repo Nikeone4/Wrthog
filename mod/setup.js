@@ -72,7 +72,7 @@ WH.sheets.module = (id) => {
 		parts: [
 			{ key: 'about', html: h`<div class="panel"><p>${m.about()}</p></div>` },
 			{ key: 'nodes', html: WH.list(l.map((n) => WH.row({ icon: state(m, n) === 'on' ? 'check' : 'block', tone: state(m, n) === 'on' ? 'good' : 'off', title: n.label, sub: state(m, n) === 'on' ? _('aktiv') : m.missing ? m.missing() : _('nicht vorhanden') }))) },
-			off.length && pkg ? { key: 'how', html: h`<div class="panel"><h3>${_('So geht es')}</h3><p>${m.how ? m.how() : helper ? _('Dieses Modul braucht den Zusatzdienst. Führe die Installation auf dem Gerät noch einmal aus:') : _('Per SSH auf dem Gerät eingeben. Danach erkennt Wrthog das Modul von selbst.')}</p><code class="cmd" id="cmd-pkg">${helper ? WH.command() : WH.packageCommand(off[0], pkg)}</code><div class="btns">${WH.button(_('Kopieren'), { act: 'copy|cmd-pkg', icon: 'content_copy' })}</div></div>` } : null
+			m.right && off.length && off.every((n) => WH.canAllow(n, m.right)) ? { key: 'how', html: WH.allow(off, m.right, _('Hier darf Wrthog bisher nur zusehen. Zum Ändern braucht es dein Ja.')) } : off.length && pkg ? { key: 'how', html: h`<div class="panel"><h3>${_('So geht es')}</h3><p>${m.how ? m.how() : helper ? _('Dieses Modul braucht den Zusatzdienst. Führe die Installation auf dem Gerät noch einmal aus:') : _('Per SSH auf dem Gerät eingeben. Danach erkennt Wrthog das Modul von selbst.')}</p><code class="cmd" id="cmd-pkg">${helper ? WH.command() : WH.packageCommand(off[0], pkg)}</code><div class="btns">${WH.button(_('Kopieren'), { act: 'copy|cmd-pkg', icon: 'content_copy' })}</div></div>` } : null
 		]
 	};
 };
@@ -99,10 +99,10 @@ WH.does.leave = () => WH.leave();
 
 // what people call a thing -> where it is
 const WORDS = [
-	[() => _('Kanal, Kanalbreite, Frequenz, Funkzeit'), 'wifi', 'channels'], [() => _('SSID, WLAN-Name, Gäste, WPA'), 'wifi', 'ssids'], [() => _('Wechsel, 802.11r, usteer, DAWN'), 'wifi', 'roaming'],
+	[() => _('Kanal, Kanalbreite, Frequenz, Funkzeit'), 'wifi', 'channels'], [() => _('Channel Doctor, Kanäle nachts automatisch'), 'wifi', 'channels'], [() => _('SSID, WLAN-Name, Gäste, WPA'), 'wifi', 'ssids'], [() => _('Wechsel, 802.11r, usteer, DAWN'), 'wifi', 'roaming'],
 	[() => _('VLAN, Adressbereich, Anschlüsse'), 'net', 'nets'], [() => _('Topologie, Aufbau, Verkabelung'), 'net', 'plan'], [() => _('Glasfaser, Antwortzeit, Ausfall, Leitung'), 'net', 'line'],
 	[() => _('Access Points, Router, Vergleich'), 'devices', 'infra'], [() => _('Datenmenge, Streaming, Spiele'), 'traffic', 'use'], [() => _('Schlafenszeit, Internet-Pause, Kinder'), 'traffic', 'rules'], [() => _('Firewall, Portfreigabe, Regel, Zone, sperren'), 'traffic', 'rules'], [() => _('Route, Weg, Ersatzleitung, VPN'), 'net', 'line'], [() => _('Angriffe, abgewiesen, Portscan'), 'traffic', 'filter'], [() => _('Werbung, Adblock, banIP, Schutz'), 'traffic', 'filter'],
-	[() => _('Anmelden, Passwort, Gerät hinzufügen, Sprache'), 'setup', 'access'], [() => _('Version, Lizenz, aktualisieren'), 'setup', 'updates'], [() => _('Profil, Funktionen, Module, Pakete, Tailscale, SQM'), 'setup', 'services'], [() => _('Fehler, Auslastung, Bericht, prüfen'), 'setup', 'diagnose']
+	[() => _('Anmelden, Passwort, Gerät hinzufügen, Sprache'), 'setup', 'access'], [() => _('Rechte, erlauben, root'), 'setup', 'access'], [() => _('Version, Lizenz, aktualisieren'), 'setup', 'updates'], [() => _('Profil, Funktionen, Module, Pakete, Tailscale, SQM'), 'setup', 'services'], [() => _('Fehler, Auslastung, Bericht, prüfen'), 'setup', 'diagnose']
 ];
 
 let text = '';

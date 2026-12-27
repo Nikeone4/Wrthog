@@ -233,7 +233,7 @@ WH.sheets.advice = (id) => {
 			x.change && x.change.length ? { key: 'change', html: h`<div class="panel"><h3>${_('Vorschlag')}</h3><p>${x.change.map(([k, a, b]) => h`${k}: ${a} → <b>${b}</b><br>`)}</p></div>` } : null,
 			{ key: 'why', html: h`<h3>${_('Warum?')}</h3>${WH.steps(x.why)}` },
 			{ key: 'gain', html: WH.list([WH.row({ icon: 'check', tone: 'good', title: _('Was es bringt'), sub: x.effect, wrap: true }), x.care ? WH.row({ icon: 'info', tone: 'warn', title: _('Zu beachten'), sub: x.care, wrap: true }) : ''].filter(Boolean)) },
-			{ key: 'do', html: h`<div class="btns">${busy ? WH.button(_('Prüfung läuft …'), { act: 'none', icon: 'hourglass_empty', off: true }) : x.act ? WH.button(x.act.text, { act: x.act.do, icon: x.act.icon, kind: 'filled' }) : x.node && may ? WH.button(_('Werte ansehen und übernehmen'), { act: 'advised|' + x.id, icon: 'tune', kind: 'filled' }) : ''}${WH.button(_('Einen Monat ausblenden'), { act: 'hush|' + x.id, kind: 'text' })}</div>${x.node && !may ? h`<p class="note">${_('Übernehmen kann Wrthog das nur mit dem Recht, Funkeinstellungen zu ändern. Das vergibst du bei der Installation auf {name}.', { name: x.node.label })}</p>` : ''}` },
+			{ key: 'do', html: h`<div class="btns">${busy ? WH.button(_('Prüfung läuft …'), { act: 'none', icon: 'hourglass_empty', off: true }) : x.act ? WH.button(x.act.text, { act: x.act.do, icon: x.act.icon, kind: 'filled' }) : x.node && may ? WH.button(_('Werte ansehen und übernehmen'), { act: 'advised|' + x.id, icon: 'tune', kind: 'filled' }) : ''}${WH.button(_('Einen Monat ausblenden'), { act: 'hush|' + x.id, kind: 'text' })}</div>${x.node && !may ? WH.canAllow(x.node, 'config') ? WH.allow([x.node], 'config', _('Übernehmen darf Wrthog das noch nicht. Dazu braucht es dein Ja.')) : h`<p class="note">${_('Übernehmen kann Wrthog das nur mit dem Recht, Funkeinstellungen zu ändern. Das vergibst du bei der Installation auf {name}.', { name: x.node.label })}</p>` : ''}` },
 			x.dev && seen(`${x.node.id}/${x.dev}`) ? { key: 'map', html: channelMap(`${x.node.id}/${x.dev}`) } : null
 		]
 	};
@@ -334,6 +334,7 @@ WH.module({
 	about: () => _('Fremde WLANs suchen, damit Empfehlungen den besten Kanal kennen'),
 	needs: ['iwinfo.scan'],
 	suits: (n) => WH.isAp(n),
+	right: 'config',
 	missing: () => _('nur Lesen erlaubt'),
 	pkg: 'wrthogd',
 	how: () => _('Führe die Installation auf dem Gerät noch einmal aus und erlaube dabei Änderungen:')

@@ -8,12 +8,14 @@
 //   relay      forwards requests to those devices, so one address is enough
 //   services   state of adblock, banIP, WireGuard and others, faults in the log
 //
-// and four parts in /usr/share/wrthog that are only loaded where they are of use:
+// and five parts in /usr/share/wrthog that are only loaded where they are of use:
 //
 //   traffic    amounts per device, where nlbwmon is installed
 //   access     no internet for a device, for a while or at night, on a router
 //   firewall   rules, port forwards and routes, with a way back, single devices over
 //              another line or a VPN, and what was refused, on a router
+//   channels   the best channels for all own access points together, where there
+//              is Wi-Fi
 //   content    which services the internet is used for, on a router, only if switched on
 //
 // Everything is optional: a source that does not exist on this device is
@@ -26,7 +28,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.7.4';
+const VERSION = '0.7.6';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -52,7 +54,9 @@ const call = (obj, method, args) => bus.call(obj, method, args || {});
 const text = (path) => { let s = fs.readfile(path); return s != null ? trim(s) : null; };
 // ucode of OpenWrt 22.03 only commits everything that is loaded, never one name
 const commit = (c, name) => c.commit(name) || c.commit();
-const parse = (s) => { try { return json(s); } catch (e) { return null; } };
+// Look before asking json(): ucode of OpenWrt 23.05 crashes sooner or later when
+// an answer on ubus has caught an exception.
+const parse = (s) => { if (!match(s || '', /^[ \t\r\n]*[\[{"0-9tfn-]/)) return null; try { return json(s); } catch (e) { return null; } };
 
 // One value becomes one printable character, a blank means "no value".
 const enc = (v) => v == null ? ' ' : chr(35 + clamp(int(v), 0, 91));
@@ -113,7 +117,9 @@ function loadConfig() {
 		content: main.content == '1',
 		role: main.role in ROLES ? main.role : 'auto',
 		off: type(main.off) == 'array' ? main.off : main.off ? [ main.off ] : [],
-		watch: main.watch != '0'
+		watch: main.watch != '0',
+		channels: main.channels in { off: 1, night: 1 } ? main.channels : 'suggest',
+		night: match(main.night || '', /^([01]?[0-9]|2[0-3]):[0-5][0-9]$/) ? main.night : '02:30'
 	};
 }
 
@@ -305,6 +311,9 @@ function partState(id) {
 
 	// the content analysis was always a decision of a person, that one counts
 	if (r.role == 'router' && !isRouter() && !(id == 'content' && conf.content))
+		return { state: 'role' };
+
+	if (id == 'channels' && !length(objects('hostapd.')))
 		return { state: 'role' };
 
 	if (RELEASE && +RELEASE < r.release)
@@ -1379,7 +1388,7 @@ const allowed = (r) => {
 	if (type(p) != 'array' || type(p[1]) != 'string' || type(p[2]) != 'string')
 		return false;
 
-	// no chains of relays, and no way to try the root password from here
+	// no chains of relays, and no way to sign in as root from here
 	if (p[1] == 'wrthog' && p[2] == 'relay')
 		return false;
 
@@ -1411,7 +1420,66 @@ function newer(a, b) {
 	return false;
 }
 
-const consent = () => index(cursor().get('rpcd', 'wrthog', 'write') || [], 'wrthog-update') >= 0;
+// ------------------------------------------------------------------ rights
+//
+// What may somebody do who knows the Wrthog password? The installer asks that,
+// and later the interface. Giving a right away takes the password of root,
+// the one of Wrthog is not enough for that.
+
+const GROUPS = { config: [ 'read', 'write' ], update: [ 'write' ], firewall: [ 'write' ] };
+const ACLS = '/usr/share/rpcd/acl.d';
+
+let misses = 0, missed = 0;
+
+function rights() {
+	let l = cursor().get('rpcd', 'wrthog', 'write') || [], r = {};
+
+	for (let k in GROUPS)
+		r[k] = index(l, 'wrthog-' + k) >= 0;
+
+	return r;
+}
+
+// Who is signed in right now gets or loses it as well, the way rpcd would do
+// it at the next login.
+function regroup(k, on) {
+	let acl = parse(fs.readfile(`${ACLS}/wrthog-${k}.json`) || '')?.['wrthog-' + k] || {}, scopes = { 'access-group': [] };
+
+	for (let perm in GROUPS[k]) {
+		push(scopes['access-group'], [ 'wrthog-' + k, perm ]);
+
+		for (let scope, what in acl[perm] || {}) {
+			let l = scopes[scope] = scopes[scope] || [];
+
+			if (type(what) == 'array')
+				for (let o in what)
+					push(l, [ o, perm ]);
+			else
+				for (let o, list in what)
+					for (let f in list)
+						push(l, [ o, f ]);
+		}
+	}
+
+	let p = fs.popen('ubus -S call session list 2>/dev/null'), all = p ? p.read('all') : '';
+
+	if (p)
+		p.close();
+
+	for (let line in split(all || '', '\n')) {
+		let s = parse(line);
+
+		if (s?.data?.username == 'wrthog')
+			for (let scope, objects in scopes)
+				call('session', on ? 'grant' : 'revoke', { ubus_rpc_session: s.ubus_rpc_session, scope, objects });
+	}
+}
+
+// Without a password of root everybody gets in with anything, that proves
+// nothing. The session ends by itself after a few seconds.
+const isRoot = (password) => !!call('session', 'login', { username: 'root', password, timeout: 5 })?.ubus_rpc_session;
+
+const consent = () => rights().update;
 
 function progress() {
 	let p = parse(fs.readfile(PROGRESS) || '');
@@ -1443,7 +1511,7 @@ const service = {
 			return req.reply({
 				api: API, version: VERSION, id: NODE.id, time: time(), step: STEP, keep: KEEP, have: hist.n,
 				host: b.hostname, cpus: CPUS, router: up.router, wan: map(up.wan, w => w.name),
-				caps: capabilities(), parts: partsTable(), labels: conf.labels, addr: map(ownAddresses(), a => a.addr),
+				caps: capabilities(), parts: partsTable(), rights: rights(), labels: conf.labels, addr: map(ownAddresses(), a => a.addr),
 				extra: map(fs.glob('/www/wrthog/extra/*.js'), f => replace(f, /^.*\//, ''))
 			});
 		}
@@ -1700,6 +1768,117 @@ const service = {
 		}
 	},
 
+	channels: {
+		args: { ...S },
+		call: (req) => req.reply(tell('channels', 'table') || { mode: 'none', radios: {}, log: [] })
+	},
+
+	// the choice of a person: off, suggest or night, or a look around right now
+	rights: {
+		args: { password: '', config: false, update: false, firewall: false, ...S },
+		call: (req) => {
+			let was = rights(), want = {}, password = req.args.password;
+
+			for (let k in GROUPS)
+				if (type(req.args[k]) == 'bool' && req.args[k] != was[k])
+					want[k] = req.args[k];
+
+			if (type(password) != 'string' || !length(password))
+				return req.reply({ error: 'invalid', rights: was });
+
+			if (misses >= 5 && time() - missed < 60)
+				return req.reply({ error: 'wait', rights: was });
+
+			if (isRoot(`${time()}-no-password`))
+				return req.reply({ error: 'open', rights: was });
+
+			if (!isRoot(password)) {
+				misses = time() - missed < 300 ? misses + 1 : 1;
+				missed = time();
+
+				return req.reply({ error: 'password', rights: was });
+			}
+
+			misses = 0;
+
+			if (want.firewall && !(partState('firewall').state in { on: 1, off: 1 }))
+				return req.reply({ error: 'role', rights: was });
+
+			// what somebody has begun by hand would be saved along with it
+			if (fs.stat('/tmp/.uci/rpcd')?.size > 0)
+				return req.reply({ error: 'pending', rights: was });
+
+			let c = cursor();
+
+			c.load('rpcd');
+
+			if (c.get('rpcd', 'wrthog') != 'login')
+				return req.reply({ error: 'failed', rights: was });
+
+			for (let k, on in want)
+				for (let perm in GROUPS[k]) {
+					let l = c.get('rpcd', 'wrthog', perm) || [], g = 'wrthog-' + k;
+
+					l = filter(type(l) == 'array' ? l : [ l ], x => x != g);
+
+					if (on)
+						push(l, g);
+
+					c.set('rpcd', 'wrthog', perm, l);
+				}
+
+			commit(c, 'rpcd');
+
+			let now = rights();
+
+			for (let k, on in want)
+				if (now[k] == on)
+					regroup(k, on);
+
+			for (let k, on in want)
+				if (now[k] != on)
+					return req.reply({ error: 'failed', rights: now });
+
+			return req.reply({ ok: true, rights: now });
+		}
+	},
+
+	doctor: {
+		args: { mode: '', night: '', look: false, ...S },
+		call: (req) => {
+			let d = part('channels'), mode = req.args.mode, night = req.args.night, c = cursor();
+
+			if (!d)
+				return req.reply({ error: 'no wifi' });
+
+			if ((mode != null && !(mode in { off: 1, suggest: 1, night: 1 })) || (night != null && !match(night, /^([01][0-9]|2[0-3]):[0-5][0-9]$/)))
+				return req.reply({ error: 'invalid' });
+
+			if (mode != null || night != null) {
+				c.load('wrthog');
+
+				if (!c.get('wrthog', 'main'))
+					c.set('wrthog', 'main', 'wrthog');
+
+				if (mode != null)
+					c.set('wrthog', 'main', 'channels', mode);
+
+				if (night != null)
+					c.set('wrthog', 'main', 'night', night);
+
+				commit(c, 'wrthog');
+				loadConfig();
+				d.think();
+			}
+
+			// takes a few seconds, the answer does not wait for it
+			if (req.args.look)
+				d.look(() => 0);
+
+			return req.reply({ ok: true, ...d.table() });
+		}
+	},
+
 	firewall: {
 		args: { ...S },
 		call: (req) => {
@@ -1861,6 +2040,24 @@ if (!bus.publish('wrthog', service)) {
 // for the parts, now that these exist
 world.list = list;
 world.toInt = toInt;
+world.now = () => time();
+world.pause = 8000;
+world.id = () => NODE.id || 'none';
+world.peers = () => map(filter(keys(known), a => known[a].ok && known[a].id && known[a].id != NODE.id), addr => ({ addr, id: known[addr].id }));
+world.get = (addr, path, cb) => run([ ...fetch(known[addr] || {}), '-T', '4', '-O', '-', url(addr, known[addr] || {}, path) ], (code, s) => cb(code == 0 ? s : ''));
+
+// how busy a radio was in the last minutes, in percent
+world.busy = (dev, minutes) => {
+	let s = hist.r[dev] || '', sum = 0, n = 0;
+
+	for (let i = max(0, length(s) - minutes); i < length(s); i++)
+		if (ord(s, i) != 32) {
+			sum += (ord(s, i) - 35) / 0.9;
+			n++;
+		}
+
+	return n >= 30 ? int(sum / n + 0.5) : null;
+};
 
 // a change that nobody confirmed, and then the power was gone
 // Then the way back comes first, even if the line is down and this does not look
@@ -1898,6 +2095,7 @@ finder = uloop.timer(1500, () => {
 	tell('content', 'watch');
 	tell('access', 'apply');
 	tell('firewall', 'tick');
+	tell('channels', 'tick');
 	resumeDue();
 	finder.set(60000);
 });
@@ -1918,6 +2116,9 @@ if (uloop.signal)
 
 			if (loaded.firewall)
 				loaded.firewall.save();
+
+			if (loaded.channels)
+				loaded.channels.save();
 
 			system(`kill -9 ${fs.readlink('/proc/self')}`);
 			uloop.end();

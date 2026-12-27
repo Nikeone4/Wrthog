@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Module "update": one button brings Wrthog up to date on all devices, one
-// after the other. Every device loads and checks the new version by itself and
+// after the other, or on a single one that you choose. Every device loads and checks the new version by itself and
 // returns to the old one if the new one does not start. The device that shows
 // this page comes last.
 
@@ -54,10 +54,27 @@ WH.sheets.updates = () => {
 
 	return { title: _('Updates'), parts: [
 		run ? { key: 'run', html: h`<h3>${run.over ? _('Ergebnis') : _('Update auf {v}', { v: run.to })}</h3>${WH.steps(run.list.map((x) => ({ tone: x.tone, title: x.name, text: x.text })))}${busy ? h`<p class="note">${_('Lass diese Seite offen, bis alle fertig sind. Das WLAN läuft dabei weiter.')}</p>` : ''}` }
-			: { key: 'list', html: WH.list(nodes().map((n) => WH.row({ icon: newer(v, has(n)) ? 'sync' : 'check', tone: newer(v, has(n)) ? 'warn' : 'good', title: n.label, sub: newer(v, has(n)) ? _('{a}, neu ist {b}', { a: has(n), b: v }) : _('{v}, aktuell', { v: has(n) }) }))) },
+			: null,
+		busy ? null : { key: 'list', html: h`${run ? h`<h3>${_('Alle Geräte')}</h3>` : ''}${WH.list(nodes().map((n) => WH.row({ icon: newer(v, has(n)) ? 'sync' : 'check', tone: newer(v, has(n)) ? 'warn' : 'good', title: n.label, sub: newer(v, has(n)) ? _('{a}, neu ist {b}', { a: has(n), b: v }) : _('{v}, aktuell', { v: has(n) }), more: ready.includes(n), act: ready.includes(n) ? 'open|update|' + n.id : null })))}${ready.length > 1 ? h`<p class="note">${_('Tippe auf ein Gerät, um nur dieses zu aktualisieren.')}</p>` : ''}` },
 		busy ? null : { key: 'do', html: h`<div class="btns">${ready.length ? WH.button(ready.length === 1 ? _('{name} aktualisieren', { name: ready[0].label }) : _('Alle {n} aktualisieren', { n: ready.length }), { act: 'updateall', icon: 'sync', kind: 'filled' }) : ''}${WH.button(looking ? _('Einen Moment …') : _('Nach Updates suchen'), { act: 'lookup', icon: 'travel_explore', off: looking || !net.entry.has('wrthog.release'), kind: ready.length ? 'outlined' : 'filled' })}</div>${bad ? h`<p class="note">${_('GitHub war beim letzten Versuch nicht erreichbar.')}</p>` : ''}` },
-		busy || !hand.length ? null : { key: 'hand', html: byHand(hand) },
+		busy || !hand.some((n) => WH.canAllow(n, 'update')) ? null : { key: 'allow', html: WH.allow(hand, 'update', _('Auf diesen Geräten ist der Update-Knopf noch nicht erlaubt.')) },
+		busy || hand.every((n) => WH.canAllow(n, 'update')) ? null : { key: 'hand', html: byHand(hand.filter((n) => !WH.canAllow(n, 'update'))) },
 		{ key: 'note', html: h`<p class="note">${_('Neue Versionen kommen von GitHub. Jedes Gerät prüft sie und kehrt zur alten zurück, falls die neue nicht startet. Namen, Tags und Passwort bleiben.')}</p>` }
+	] };
+};
+
+// a single device, for example to try a new version on one access point first
+WH.sheets.update = (id) => {
+	const n = WH.node(id), v = newest();
+
+	if (!n || !n.helper) return null;
+
+	const can = newer(v, has(n)) && able(n) && !(run && !run.over), router = n.helper.router;
+
+	return { title: n.label, parts: [
+		{ key: 'facts', html: WH.facts([[_('Installiert'), has(n)], [_('Neu'), v]]) },
+		can ? { key: 'do', html: h`${router && old().length > 1 ? h`<div class="panel"><p>${_('Das ist der Router. Aktualisiere ihn am besten zuletzt, wenn die anderen Geräte gut laufen.')}</p></div>` : ''}<div class="btns">${WH.button(_('{name} aktualisieren', { name: n.label }), { act: 'updateone|' + n.id, icon: 'sync', kind: 'filled' })}</div><p class="note">${_('Die anderen Geräte behalten ihre Version. Verschiedene Versionen arbeiten zusammen, Neues gibt es aber nur auf aktualisierten Geräten.')}</p>` } : { key: 'ok', html: h`<p class="note">${newer(v, has(n)) ? _('Hier ist der Update-Knopf nicht erlaubt.') : _('Dieses Gerät ist aktuell.')}</p>` },
+		{ key: 'back', html: h`<div class="btns">${WH.button(_('Alle Geräte'), { act: 'open|updates', icon: 'arrow_back', kind: 'text' })}</div>` }
 	] };
 };
 
@@ -108,10 +125,13 @@ async function one(n, x) {
 	return false;
 }
 
-WH.does.updateall = async () => {
+WH.does.updateall = () => start(old().filter(able));
+WH.does.updateone = (id) => { const l = old().filter((n) => n.id === id && able(n)); if (l.length) WH.open('updates'); return start(l); };
+
+async function start(nodes) {
 	if (run && !run.over) return;
 
-	const l = old().filter(able).sort((a, b) => (a === net.entry ? 1 : 0) - (b === net.entry ? 1 : 0));
+	const l = nodes.slice().sort((a, b) => (a === net.entry ? 1 : 0) - (b === net.entry ? 1 : 0));
 
 	if (!l.length) return;
 	run = { to: newest(), over: false, list: l.map((n) => ({ id: n.id, name: n.label, tone: 'wait', text: _('wartet') })) };
@@ -126,7 +146,7 @@ WH.does.updateall = async () => {
 	run.over = true;
 	WH.render();
 	if (good && l.includes(net.entry) && WH.transport === WH.live) { await WH.sleep(2500); location.replace(location.pathname + '?v=' + net.entry.rel.installed + '#setup'); }
-};
+}
 
 WH.advice.push(() => {
 	const o = old(), v = newest();

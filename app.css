@@ -138,13 +138,15 @@ h1,h2,h3,p,dl,dd,dt{margin:0;font-weight:inherit}
 .panel>.field:first-child{margin-top:0}
 .field{display:block;position:relative;margin-top:12px;background:var(--surface-container-highest);border-radius:14px;padding:8px 16px 7px;font-size:12px;line-height:16px;color:var(--on-surface-variant)}
 .field:focus-within{outline:2px solid var(--primary);color:var(--primary)}
-#sheet .in>section>.field,#sheet .in>section>div>.field{background:var(--item)}
+#sheet .in>section>.field,#sheet .in>section>div:not(.panel)>.field{background:var(--item)}
 .field input,.field select{display:block;width:100%;border:0;outline:0;padding:0;background:none;font-size:16px;line-height:24px;height:24px;color:var(--on-surface)}
 .search{display:flex;align-items:center;gap:12px;height:46px;padding:0 16px;border-radius:23px;background:var(--surface-container-high);color:var(--on-surface-variant)}
 .search input{flex:1;border:0;outline:0;background:none;font-size:16px;color:var(--on-surface);height:100%}
 .search:focus-within{outline:2px solid var(--primary)}
 .check{display:flex;align-items:center;gap:12px;min-height:48px;font-size:14px;cursor:pointer}
 .check input{appearance:none;-webkit-appearance:none;flex:none;width:51px;height:31px;margin:0;border-radius:16px;background:var(--surface-container-highest);position:relative;cursor:pointer;transition:background .2s}
+.check+.check{margin-top:16px}
+.note+.panel{margin-top:12px}
 .check input::after{content:"";position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 5px #0003;transition:transform .2s}
 .check input:checked{background:var(--on)}
 .check input:checked::after{transform:translateX(20px)}

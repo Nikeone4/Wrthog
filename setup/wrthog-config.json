@@ -9,7 +9,7 @@
 		},
 		"write": {
 			"ubus": {
-				"wrthog": [ "service", "access", "part" ],
+				"wrthog": [ "service", "access", "part", "doctor" ],
 				"uci": [ "set", "delete", "revert", "apply", "confirm" ],
 				"hostapd.*": [ "del_client" ],
 				"system": [ "reboot" ]
