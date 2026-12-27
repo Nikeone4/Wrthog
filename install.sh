@@ -40,9 +40,9 @@ have() { command -v "$1" >/dev/null 2>&1; }
 if [ "$1" = remove ] || [ "$1" = entfernen ]; then
 	[ -x /etc/init.d/wrthog ] && { /etc/init.d/wrthog stop; /etc/init.d/wrthog disable; } 2>/dev/null
 	uci -q delete rpcd.wrthog && uci commit rpcd
-	yes "Auch deine Namen und Symbole löschen? [j/N] " "Delete your names and icons as well? [y/N] " n && rm -f /etc/config/wrthog
+	yes "Auch deine Namen, Symbole und die Sicherungen auf diesem Gerät löschen? [j/N] " "Delete your names, icons and the backups on this device as well? [y/N] " n && rm -rf /etc/config/wrthog /etc/wrthog-backup
 	rm -rf "$WWW" "$LIB" /tmp/wrthog
-	rm -f /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$ACL/wrthog-firewall.json" /etc/wrthog-undo.json "$KEEP"
+	rm -f /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$ACL/wrthog-firewall.json" "$ACL/wrthog-backup.json" /etc/wrthog-undo.json /etc/wrthog-restore.json "$KEEP"
 	# its own tables: breaks, lines for single devices, the counter
 	for t in wrthog wrthog_way wrthog_watch; do nft delete table inet $t; done 2>/dev/null
 	for f in -4 -6; do for p in 7009 7011 7012 7013 7014 7015 7016 7017; do while ip $f rule del pref $p; do :; done; done; done 2>/dev/null
@@ -207,6 +207,8 @@ HASH=$(uci -q get rpcd.wrthog.password)
 RIGHTS=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-config && RIGHTS=y
 UPDATES=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-update && UPDATES=y
 RULES=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-firewall && RULES=y
+# not asked here: it is given in the interface, with the password of root
+BACKUPS=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-backup && BACKUPS=y
 
 if [ -n "$AUTO" ]; then
 	[ -n "$HASH" ] && [ $UPDATES = y ] || die "Updates per Knopf sind auf diesem Gerät nicht erlaubt." "updates by button are not allowed on this device."
@@ -375,7 +377,7 @@ printf '{"app":"wrthog","api":1,"version":"%s","id":"%s","name":"%s"}\n' "$NEW" 
 find "$WWW" -type d -exec chmod 755 {} +
 find "$WWW" -type f -exec chmod 644 {} +
 
-cp "$TMP/setup/wrthog.json" "$TMP/setup/wrthog-config.json" "$TMP/setup/wrthog-update.json" "$TMP/setup/wrthog-firewall.json" "$ACL/"
+cp "$TMP/setup/wrthog.json" "$TMP/setup/wrthog-config.json" "$TMP/setup/wrthog-update.json" "$TMP/setup/wrthog-firewall.json" "$TMP/setup/wrthog-backup.json" "$ACL/"
 [ -f /etc/config/wrthog ] || cp "$TMP/setup/wrthog.conf" /etc/config/wrthog
 uci -q get wrthog.main >/dev/null || uci set wrthog.main=wrthog
 # only what a person has confirmed, a guess stays a guess
@@ -400,6 +402,7 @@ uci add_list rpcd.wrthog.write=wrthog
 [ $RIGHTS = y ] && { uci add_list rpcd.wrthog.read=wrthog-config; uci add_list rpcd.wrthog.write=wrthog-config; }
 [ $UPDATES = y ] && uci add_list rpcd.wrthog.write=wrthog-update
 [ $RULES = y ] && uci add_list rpcd.wrthog.write=wrthog-firewall
+[ $BACKUPS = y ] && uci add_list rpcd.wrthog.write=wrthog-backup
 uci commit rpcd
 
 if [ $HELPER = 1 ]; then
@@ -420,7 +423,7 @@ if [ $HELPER = 1 ]; then
 fi
 
 # survive an update of OpenWrt that keeps the settings
-printf '%s\n' "$WWW/" "$LIB/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$ACL/wrthog-firewall.json" "$KEEP" > "$KEEP"
+printf '%s\n' "$WWW/" "$LIB/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$ACL/wrthog-firewall.json" "$ACL/wrthog-backup.json" /etc/wrthog-backup/ "$KEEP" > "$KEEP"
 
 # -------------------------------------------------------------------- check
 

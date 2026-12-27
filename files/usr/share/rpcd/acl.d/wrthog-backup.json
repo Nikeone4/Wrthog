@@ -1,0 +1,10 @@
+{
+	"wrthog-backup": {
+		"description": "Wrthog: back up the settings of this device and put them back",
+		"write": {
+			"ubus": {
+				"wrthog": [ "backup" ]
+			}
+		}
+	}
+}
