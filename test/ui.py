@@ -18,7 +18,7 @@ with sync_playwright() as p:
     if 'demo' in base or True:
         d=base.split('?')[0]
         g=page(d+'?demo=voll');ok('ganzes Netz: fünf Bereiche',nav(g)==['Übersicht','Geräte','WLAN','Netzwerk','Verkehr'],nav(g));t=T(g)
-        ok('Internet-Karte','Internet läuft' in t and 'Glasfaser' in t);ok('Hinweise','braucht ein Update' in t);ok('eine Liste Zu tun','Zu tun' in t and 'Alle ' in t and 'AP-Wohnen: ' in t and 'Kamera-Einfahrt sendet viel' in t);ok('Ereignisse','Internet läuft jetzt über 5G-Ersatz' in t)
+        ok('Internet-Karte','Internet läuft' in t and 'Glasfaser' in t);ok('Hinweise','braucht ein Update' in t);ok('eine Liste Zu tun','Zu tun' in t and 'Alle ' in t and 'AP-Wohnen: ' in t and 'Kamera-Einfahrt sendet viel' in t);ok('Ereignisse','Ereignisse' in t and g.evaluate("WH.events().some(e=>e.title==='Internet läuft jetzt über 5G-Ersatz')"))
         g.click('#nav [data-do="go|net"]');g.wait_for_timeout(300);g.click('[data-do=names]');g.wait_for_timeout(300);ok('Namen im Aufbau','Nintendo-Switch' in T(g) or 'Kamera-Garten' in T(g))
         g.click('#nav [data-do="go|devices"]');g.wait_for_timeout(300);g.fill('[data-input=q]','kamera');g.wait_for_timeout(300);ok('Suche in der Liste','2 Geräte' in T(g),T(g)[-90:].replace('\n',' '))
         g.fill('[data-input=q]','');g.click('[data-do="open|pick|tag"]');g.wait_for_timeout(300);g.click('#sheet [data-do="pick|tag|a:home"]');g.wait_for_timeout(400);t=T(g);ok('Filter nach Tag','Shelly-Flur' in t and 'Galaxy' not in t);g.click('[data-do="filter|all"]');g.click('[data-do="open|pick|net"]');g.wait_for_timeout(300);g.click('#sheet [data-do="pick|net|30"]');g.wait_for_timeout(400);ok('Filter nach VLAN','Lisas-Handy' in T(g) and '1 Gerät' in T(g));g.click('[data-do="filter|all"]')

@@ -23,7 +23,11 @@ with sync_playwright() as p:
     if mode=='alle':
         ok('alle Geräte mit einem Tipp verbunden',[s.get(k) for k in('AP-Flur','AP-Wohnen','Garten','Router')]==['ok']*4);ok('Gerät ohne Wrthog erkannt',s.get('127.0.0.11')=='seen')
         ok('Module passen sich an',g.evaluate("Array.from(WH.net.nodes.values()).filter(n=>n.online).map(n=>n.label+':'+n.active.map(m=>m.id).join(',')).sort().join(' ')"),g.evaluate("Array.from(WH.net.nodes.values()).filter(n=>n.online).map(n=>n.label+':'+n.active.map(m=>m.id).join(',')).join(' ')"))
-        t=T();ok('Internet-Karte vom Router','Internet läuft' in t)
+        for _ in range(20):   # the router may answer last
+            t=T()
+            if 'Internet läuft' in t: break
+            g.wait_for_timeout(500)
+        ok('Internet-Karte vom Router','Internet läuft' in t,t[:200])
         g.reload();g.wait_for_timeout(7000);ok('bleibt angemeldet und verbindet bestätigte Geräte von selbst',not g.is_visible('#gate') and N().get('Garten')=='ok',N())
         g.evaluate("WH.setLabel('w_wan','Glasfaser','')");g.evaluate("WH.setLabel(WH.idOf('5c:aa:fd:00:00:05'),'Box <i>','speaker')");g.wait_for_timeout(1200)
         print('  gespeichert:',subprocess.run("grep -A2 'label' /tmp/nw/*/config/wrthog | grep -c \"option name\"",shell=True,capture_output=True,text=True).stdout.strip(),'mal')
