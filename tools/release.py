@@ -5,9 +5,11 @@ import hashlib,os,re,shutil,subprocess,sys,zipfile
 root=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..');os.chdir(root)
 v=re.search(r"version: '([^']+)'",open('files/www/wrthog/core.js').read()).group(1)
 assert f"const VERSION = '{v}';" in open('files/usr/sbin/wrthogd').read(),'version differs between core.js and wrthogd'
+# 'from' and 'import' are reserved words in the ucode of OpenWrt 22.03
+bad=[l for l in open('files/usr/sbin/wrthogd') if re.search(r'\b(let|const)\b[^\'"`]*\b(from|import|export|as)\b *=',l)];assert not bad,bad
 if subprocess.call([sys.executable,'tools/strings.py']): sys.exit('translations are incomplete')
 out='dist/wrthog';shutil.rmtree('dist',ignore_errors=True);shutil.copytree('files/www/wrthog',out);os.makedirs(out+'/setup')
-for a,b in {'files/usr/sbin/wrthogd':'setup/wrthogd','files/etc/init.d/wrthog':'setup/wrthog.init','files/etc/config/wrthog':'setup/wrthog.conf','files/usr/share/rpcd/acl.d/wrthog.json':'setup/wrthog.json','files/usr/share/rpcd/acl.d/wrthog-config.json':'setup/wrthog-config.json','install.sh':'install.sh','LICENSE':'LICENSE.txt','OFL.txt':'OFL.txt','NOTICE':'NOTICE.txt'}.items(): shutil.copy(a,f'{out}/{b}')
+for a,b in {'files/usr/sbin/wrthogd':'setup/wrthogd','files/etc/init.d/wrthog':'setup/wrthog.init','files/etc/config/wrthog':'setup/wrthog.conf','files/usr/share/rpcd/acl.d/wrthog.json':'setup/wrthog.json','files/usr/share/rpcd/acl.d/wrthog-config.json':'setup/wrthog-config.json','files/usr/share/rpcd/acl.d/wrthog-update.json':'setup/wrthog-update.json','install.sh':'install.sh','LICENSE':'LICENSE.txt','OFL.txt':'OFL.txt','NOTICE':'NOTICE.txt'}.items(): shutil.copy(a,f'{out}/{b}')
 def names(): return sorted(os.path.relpath(os.path.join(d,f),out) for d,_,fs in os.walk(out) for f in fs if f!='SHA256SUMS')
 h=hashlib.sha256()
 for f in names(): h.update(open(f'{out}/{f}','rb').read())

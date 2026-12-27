@@ -21,8 +21,13 @@ case "$L" in de*) L=de ;; *) L=en ;; esac
 
 say() { if [ $L = de ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
 ask() { if [ $L = de ]; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
-die() { say "Abbruch: $1" "Stopped: $2" >&2; exit 1; }
-yes() { ask "$1" "$2"; read -r a || a=; case "${a:-$3}" in [JjYy]*) return 0 ;; esac; return 1; }
+# started by the button in the web interface: nobody answers, so every question
+# gets the answer that keeps things as they are
+AUTO="$WRTHOG_AUTO"
+PROGRESS=/tmp/wrthog-update.json
+mark() { [ -n "$AUTO" ] && printf '{"state":"%s","from":"%s","to":"%s","why":"%s","at":%s}' "$1" "$OLD" "$NEW" "$(printf '%s' "$2" | tr -d '"\\\n')" "$(date +%s)" > "$PROGRESS.new" && mv "$PROGRESS.new" "$PROGRESS"; return 0; }
+die() { mark failed "$(say "$1" "$2")"; say "Abbruch: $1" "Stopped: $2" >&2; exit 1; }
+yes() { if [ -n "$AUTO" ]; then a=; else ask "$1" "$2"; read -r a || a=; fi; case "${a:-$3}" in [JjYy]*) return 0 ;; esac; return 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 [ "$(id -u)" = 0 ] || die "bitte als root ausführen." "please run this as root."
@@ -35,7 +40,7 @@ if [ "$1" = remove ] || [ "$1" = entfernen ]; then
 	uci -q delete rpcd.wrthog && uci commit rpcd
 	yes "Auch deine Namen und Symbole löschen? [j/N] " "Delete your names and icons as well? [y/N] " n && rm -f /etc/config/wrthog
 	rm -rf "$WWW" /tmp/wrthog
-	rm -f /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$KEEP"
+	rm -f /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$KEEP"
 	say "Wrthog ist entfernt." "Wrthog is removed."
 	exit 0
 fi
@@ -118,6 +123,13 @@ NEW=$(sed -n 's/^VERSION=//p' "$TMP/install.sh" | head -n 1)
 OLD=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
 HASH=$(uci -q get rpcd.wrthog.password)
 RIGHTS=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-config && RIGHTS=y
+UPDATES=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-update && UPDATES=y
+
+if [ -n "$AUTO" ]; then
+	[ -n "$HASH" ] && [ $UPDATES = y ] || die "Updates per Knopf sind auf diesem Gerät nicht erlaubt." "updates by button are not allowed on this device."
+	[ "$OLD" != "$NEW" ] || { mark done; exit 0; }
+	mark busy
+fi
 
 echo
 say "Gerät:      $(cat /tmp/sysinfo/model 2>/dev/null), OpenWrt $DISTRIB_RELEASE" "Device:     $(cat /tmp/sysinfo/model 2>/dev/null), OpenWrt $DISTRIB_RELEASE"
@@ -146,9 +158,15 @@ else
 	yes "Darf Wrthog auch Funkeinstellungen ändern, Dienste pausieren und Geräten das Internet sperren? [j/N] " "Allow Wrthog to change radio settings, pause services and block the internet for devices as well? [y/N] " n && RIGHTS=y
 fi
 
+if [ $UPDATES = y ]; then
+	yes "Updates weiterhin per Knopf in Wrthog erlauben? [J/n] " "Keep allowing updates by a button in Wrthog? [Y/n] " y || UPDATES=n
+else
+	yes "Updates per Knopf in Wrthog erlauben? Das Gerät sieht dann täglich auf GitHub nach, installiert aber nur, wenn du drückst. [j/N] " "Allow updates by a button in Wrthog? The device then looks at GitHub every day, but only installs when you press it. [y/N] " n && UPDATES=y
+fi
+
 # Devices tell over mDNS what they are. umdns listens, 30 kB are well spent.
 EXTRA=
-if [ $HELPER = 1 ] && [ "${FLASH:-0}" -ge 1500 ] && [ ! -e /usr/sbin/umdns ] && ! pidof avahi-daemon >/dev/null 2>&1; then
+if [ -z "$AUTO" ] && [ $HELPER = 1 ] && [ "${FLASH:-0}" -ge 1500 ] && [ ! -e /usr/sbin/umdns ] && ! pidof avahi-daemon >/dev/null 2>&1; then
 	yes "Auch das kleine Paket umdns installieren? Damit erkennt Wrthog Fernseher, Lautsprecher und Drucker genauer. [J/n] " "Install the small package umdns as well? It lets Wrthog recognise televisions, speakers and printers better. [Y/n] " y && EXTRA=umdns
 fi
 
@@ -195,15 +213,34 @@ fi
 ID=$(sed -n 's/.*"id":"\([0-9a-f]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
 [ -n "$ID" ] || ID=$(head -c 8 /dev/urandom | hexdump -v -e '1/1 "%02x"')
 
+# without anybody watching there has to be a way back
+BACK=
+if [ -n "$AUTO" ]; then
+	BACK="$TMP.back"
+	mkdir -p "$BACK/www" && cp -r "$WWW/." "$BACK/www/" && cp -p /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL"/wrthog*.json "$BACK/" || { rm -rf "$BACK"; die "kein Platz in /tmp für die Sicherung, es wurde nichts geändert." "no space in /tmp for the backup, nothing was changed."; }
+	trap 'rm -rf "$TMP" "$BACK"' EXIT
+fi
+
+back() {
+	/etc/init.d/wrthog stop >/dev/null 2>&1
+	for f in "$WWW"/*; do case "$f" in */extra) ;; *) rm -rf "$f" ;; esac; done
+	cp -r "$BACK/www/." "$WWW/"
+	cp -p "$BACK/wrthogd" /usr/sbin/wrthogd
+	cp -p "$BACK/wrthog" /etc/init.d/wrthog
+	rm -f "$ACL"/wrthog*.json
+	cp -p "$BACK"/wrthog*.json "$ACL/"
+	/etc/init.d/wrthog start
+}
+
 mkdir -p "$WWW" "$ACL" "${KEEP%/*}" || die "die Ordner lassen sich nicht anlegen." "the folders cannot be created."
 for f in "$WWW"/*; do case "$f" in */node.json|*/extra) ;; *) rm -rf "$f" ;; esac; done
-cp -r "$TMP/." "$WWW/" || die "Kopieren fehlgeschlagen." "copying failed."
+cp -r "$TMP/." "$WWW/" || { [ -z "$BACK" ] || back; false; } || die "Kopieren fehlgeschlagen." "copying failed."
 HOST=$(uci -q get system.@system[0].hostname | tr -cd '0-9A-Za-z._-')
 printf '{"app":"wrthog","api":1,"version":"%s","id":"%s","name":"%s"}\n' "$NEW" "$ID" "$HOST" > "$WWW/node.json"
 chmod 755 "$WWW" "$WWW"/*/
 chmod 644 "$WWW"/*.* "$WWW"/*/*
 
-cp "$WWW/setup/wrthog.json" "$WWW/setup/wrthog-config.json" "$ACL/"
+cp "$WWW/setup/wrthog.json" "$WWW/setup/wrthog-config.json" "$WWW/setup/wrthog-update.json" "$ACL/"
 [ -f /etc/config/wrthog ] || cp "$WWW/setup/wrthog.conf" /etc/config/wrthog
 if [ -n "$CONTENT" ]; then
 	uci -q set wrthog.main.content="$CONTENT"
@@ -220,6 +257,7 @@ uci set rpcd.wrthog.password="$HASH"
 uci add_list rpcd.wrthog.read=wrthog
 uci add_list rpcd.wrthog.write=wrthog
 [ $RIGHTS = y ] && { uci add_list rpcd.wrthog.read=wrthog-config; uci add_list rpcd.wrthog.write=wrthog-config; }
+[ $UPDATES = y ] && uci add_list rpcd.wrthog.write=wrthog-update
 uci commit rpcd
 
 if [ $HELPER = 1 ]; then
@@ -232,7 +270,7 @@ if [ $HELPER = 1 ]; then
 fi
 
 # survive an update of OpenWrt that keeps the settings
-printf '%s\n' "$WWW/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$KEEP" > "$KEEP"
+printf '%s\n' "$WWW/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$KEEP" > "$KEEP"
 
 # -------------------------------------------------------------------- check
 
@@ -248,6 +286,15 @@ if [ $HELPER = 1 ]; then
 	n=0
 	while ! ubus list wrthog >/dev/null 2>&1 && [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); done
 	[ $n -lt 10 ] || { GOOD=0; say "Der Dienst läuft nicht. Meldungen: logread -e wrthog" "The service is not running. Messages: logread -e wrthog"; }
+fi
+
+if [ -n "$AUTO" ]; then
+	# not only there, but really answering
+	sleep 3
+	ubus call wrthog info '{}' >/dev/null 2>&1 || GOOD=0
+	if [ $GOOD = 1 ] || [ $HELPER = 0 ]; then mark done; else back; mark failed "$(say "Die neue Version ist nicht gestartet, die alte läuft wieder." "The new version did not start, the old one is running again.")"; fi
+	logger -t wrthog "update $OLD -> $NEW: $(cat "$PROGRESS")"
+	exit 0
 fi
 
 IP=$(uci -q get network.lan.ipaddr | cut -d' ' -f1 | cut -d/ -f1)

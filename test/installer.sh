@@ -38,14 +38,14 @@ wget -q -O /tmp/wrthog.sh \$S/install.sh
 run "ohne Quelle" "" /tmp/wrthog.sh; run "falsche Adresse" "" /tmp/wrthog.sh http://127.0.0.51:8123/gibtsnicht de
 run "Nein gesagt" "n\n" /tmp/wrthog.sh \$S de; state
 run "zu kurzes Passwort" "j\nkurz\nkurz\nn\n" /tmp/wrthog.sh \$S de; state
-run "Installation, nur Lesen" "j\nGeheim \"x\" 12\nGeheim \"x\" 12\nn\nj\n" /tmp/wrthog.sh \$S de; state; echo "    -> Anmeldung \$(login 'Geheim "x" 12'), falsches Passwort \$(login falschfalsch)"
+run "Installation, nur Lesen" "j\nGeheim \"x\" 12\nGeheim \"x\" 12\nn\nn\nj\n" /tmp/wrthog.sh \$S de; state; echo "    -> Anmeldung \$(login 'Geheim "x" 12'), falsches Passwort \$(login falschfalsch)"
 cat /lib/upgrade/keep.d/wrthog | sed 's/^/    keep /'; ls -la /www/wrthog/setup /usr/sbin/wrthogd /etc/init.d/wrthog | sed 's/^/    /'; cat /tmp/dienst.log /tmp/procd.log
 echo "    über http: \$(wget -q -O - http://127.0.0.50/wrthog/node.json)"
-run "Update von sich selbst, mit Rechten" "y\nn\ny\n" /tmp/wrthog.sh http://127.0.0.50/wrthog en; state; uci show rpcd.wrthog | sed 's/^/    /'
+run "Update von sich selbst, mit Rechten" "y\nn\ny\ny\n" /tmp/wrthog.sh http://127.0.0.50/wrthog en; state; uci show rpcd.wrthog | sed 's/^/    /'
 echo "    -> altes Passwort gilt weiter: \$(login 'Geheim "x" 12')"
 echo "x" >> /src/local/wrthog/ui.js; run "veränderte Datei" "j\n" /tmp/wrthog.sh \$S de; state; cp /quelle/wrthog/ui.js /src/local/wrthog/ui.js
-rm /usr/lib/ucode/uloop.so; run "fehlendes Paket" "j\nn\nj\n" /tmp/wrthog.sh \$S de; state
-printf 'MemTotal: 60000 kB\nMemAvailable: 9000 kB\n' > /tmp/mem; mount --bind /tmp/mem /proc/meminfo; run "wenig Speicher" "j\nn\nj\n" /tmp/wrthog.sh \$S de; umount /proc/meminfo
+rm /usr/lib/ucode/uloop.so; run "fehlendes Paket" "j\nn\nj\nj\n" /tmp/wrthog.sh \$S de; state
+printf 'MemTotal: 60000 kB\nMemAvailable: 9000 kB\n' > /tmp/mem; mount --bind /tmp/mem /proc/meminfo; run "wenig Speicher" "j\nn\nj\nj\n" /tmp/wrthog.sh \$S de; umount /proc/meminfo
 # a router: the question about the content analysis comes, no is the default
 cat > /tmp/wan.uc <<'Y'
 let u = require('ubus'), l = require('uloop'); l.init(); let c = u.connect();
@@ -53,11 +53,42 @@ c.publish('network.interface.wan', { status: { args: { ubus_rpc_session: '' }, c
 Y
 /usr/bin/ucode /tmp/wan.uc & uci set network.wan=interface; uci commit network; sleep .5; rm -f /usr/sbin/netifyd
 inhalt() { echo "    -> Inhaltsanalyse '\$(uci -q get wrthog.main.content)', Freigabe nach außen: \$(grep enable_sink /etc/netifyd.conf 2>/dev/null)"; }
-run "Router, Inhaltsanalyse nein" "j\nn\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, Inhaltsanalyse nein" "j\nn\nj\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
 echo 'enable_sink = yes' > /etc/netifyd.conf
-run "Router, Inhaltsanalyse ja" "j\nn\nj\nj\nj\n" /tmp/wrthog.sh \$S de; inhalt
-run "Router, bleibt an" "j\nn\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
-run "Router, wieder aus" "j\nn\nj\nj\nn\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, Inhaltsanalyse ja" "j\nn\nj\nj\nj\nj\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, bleibt an" "j\nn\nj\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, wieder aus" "j\nn\nj\nj\nj\nn\n" /tmp/wrthog.sh \$S de; inhalt
+# --- the button in the web interface: helper and installer together
+cat > /tmp/procd.uc <<'Y'
+let u = require('ubus'), l = require('uloop'), fs = require('fs'); l.init(); let c = u.connect();
+c.publish('service', { list: { args: { ubus_rpc_session: '' }, call: (r) => r.reply({}) }, delete: { args: { ubus_rpc_session: '', name: '' }, call: (r) => 4 },
+ add: { args: { ubus_rpc_session: '', name: '', instances: {} }, call: (r) => { let i = r.args.instances.run; fs.writefile('/tmp/add.json', sprintf('%J', r.args)); system('WRTHOG_AUTO=' + i.env.WRTHOG_AUTO + " setsid sh -c '" + join(' ', i.command) + " > /tmp/auto.log 2>&1' &"); return r.reply({}); } } }); l.run();
+Y
+/usr/bin/ucode /tmp/procd.uc & sleep .5
+j() { python3 -c "import json,sys;d=json.load(sys.stdin);print(\$1)" 2>&1 | tail -1; }
+bump() { python3 - "\$1" "\$2" <<'Y'
+import re,sys,os,hashlib
+o='/src/local/wrthog/'; v,extra=sys.argv[1:]
+for f in ('install.sh','core.js','setup/wrthogd'):
+    s=open('/quelle/wrthog/'+f).read(); s=re.sub(r"(VERSION=|version: '|const VERSION = ')\d+\.\d+\.\d+",lambda m:m.group(1)+v,s)
+    if f.endswith('wrthogd') and extra=='kaputt': s='exit(1);\n'+s
+    open(o+f,'w').write(s)
+with open(o+'SHA256SUMS','w') as h:
+    for f in [l.split('  ')[1].strip() for l in open('/quelle/wrthog/SHA256SUMS')]: h.write(hashlib.sha256(open(o+f,'rb').read()).hexdigest()+'  '+f+'\n')
+if extra=='summe': open(o+'ui.js','a').write('x')
+Y
+}
+uci set wrthog.main.source=\$S; uci commit wrthog; /etc/init.d/wrthog stop; /etc/init.d/wrthog start; sleep 2; mkdir -p /www/wrthog/extra; echo '// mein' > /www/wrthog/extra/a.js
+echo; echo "=== Update per Knopf"; ist() { ubus call wrthog release '{}' | j "(d['installed'],(d['progress'] or {}).get('state'),(d['progress'] or {}).get('why'))"; }
+u() { ubus call wrthog update '{"lang":"de"}' | j "d.get('error') or d.get('ok')"; }
+echo "    nichts Neues: \$(u)"
+bump 9.9.1 gut; echo "    neu: \$(ubus call wrthog release '{"fresh":true}' | j "d['newest']")"; sleep 1; H=\$(uci get rpcd.wrthog.password); echo "    gestartet: \$(u), noch einmal: \$(u)"; sleep 14
+echo "    KNOPF \$(ist)"; echo "    KNOPF Passwort bleibt \$([ "\$H" = "\$(uci get rpcd.wrthog.password)" ] && echo ja), Rechte \$(uci get rpcd.wrthog.write), eigene Module \$(ls /www/wrthog/extra), node.json \$(grep -c 9.9.1 /www/wrthog/node.json)"
+bump 9.9.2 kaputt; u >/dev/null; sleep 30; echo "    KNOPF kaputt \$(ist)"; echo "    KNOPF alte Dateien wieder da \$(grep -c 9.9.1 /www/wrthog/node.json) \$(grep -c "'9.9.1'" /usr/sbin/wrthogd) \$(ls /www/wrthog/extra)"
+bump 9.9.3 summe; u >/dev/null; sleep 6; echo "    KNOPF Prüfsumme \$(ist)"
+cp /quelle/wrthog/SHA256SUMS /src/local/wrthog/; bump 9.9.0 gut; echo "    KNOPF ältere: \$(u)"
+uci del_list rpcd.wrthog.write=wrthog-update; uci commit rpcd; bump 9.9.4 gut; echo "    KNOPF ohne Erlaubnis: \$(u)"
+echo "    Reste: \$(ls -d /tmp/wrthog.* 2>/dev/null | tr '\n' ' ')"; tail -3 /tmp/dienst.log
 run "entfernen" "j\n" /www/wrthog/install.sh remove de; state; ls /usr/share/rpcd/acl.d /etc/config /lib/upgrade/keep.d /etc/init.d /etc/rc.d | tr '\n' ' '
 kill \$(jobs -p) 2>/dev/null; pkill -P \$\$ 2>/dev/null; exit 0
 X

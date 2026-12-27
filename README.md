@@ -79,8 +79,15 @@ The script checks the device, tells what it will do and asks before it changes
 anything. Then open `http://<device>/wrthog/`. Use the same password on all
 devices, then one tap connects them.
 
-To update, run the same line again. Names, tags and the password stay. Wrthog
-then asks for the password once more.
+To update, run the same line again. Names, tags and the password stay.
+
+Or say yes when the installer asks about updates. Then one button in the
+settings updates all devices, one after the other. Each device looks at this
+repository once a day, but only installs when you press the button. It verifies
+the checksums, keeps a copy of the old version and returns to it if the new one
+does not start. If one device fails, the others are left alone. Anybody who has
+the Wrthog password can press the button, but not choose where the files come
+from: that is `option source` in `/etc/config/wrthog`.
 
 Remove it again with `sh /www/wrthog/install.sh remove`.
 

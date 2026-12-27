@@ -44,7 +44,12 @@ Wieder entfernen: `sh /www/wrthog/install.sh remove de`
 ## Aktualisieren
 
 Dieselbe Zeile noch einmal ausführen. Namen, Tags und Passwort bleiben
-erhalten. Danach fragt Wrthog einmal neu nach dem Passwort.
+erhalten.
+
+Oder sag Ja, wenn das Skript nach Updates per Knopf fragt. Dann aktualisiert
+ein Knopf in den Einstellungen alle Geräte nacheinander. Jedes sieht einmal am
+Tag auf GitHub nach, installiert aber nur auf Knopfdruck. Startet die neue
+Version nicht, kehrt das Gerät von selbst zur alten zurück.
 
 ## Gut zu wissen
 
