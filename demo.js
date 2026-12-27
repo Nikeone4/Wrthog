@@ -16,7 +16,7 @@ const rnd = (a, b) => { let x = Math.imul(a + 1, 374761393) ^ Math.imul(b + 7, 6
 const wave = (a, t) => { const i = Math.floor(t), f = t - i, s = f * f * (3 - 2 * f); return rnd(a, i) * (1 - s) + rnd(a, i + 1) * s; };
 
 // names of the example devices for everybody who does not read German
-const EN = { 'AP-Flur': 'AP-Hallway', 'AP-Wohnen': 'AP-Living', Garten: 'Garden', Keller: 'Basement', 'x86/64 (virtuelle Maschine)': 'x86/64 (virtual machine)', 'Anbieter-Router': 'ISP-Router', Glasfaser: 'Fibre', '5G-Ersatz': '5G backup', Zuhause: 'Home', 'Annas-iPhone': 'iPhone-Anna', 'Schul-Laptop': 'School-Laptop', 'Sonos-Wohnzimmer': 'Sonos-Livingroom', 'Sonos-Kueche': 'Sonos-Kitchen', Trockner: 'Dryer', Waschmaschine: 'Washer', 'Drucker-HP': 'HP-Printer', 'Kamera-Einfahrt': 'Camera-Driveway', 'Kamera-Garten': 'Camera-Garden', Saugroboter: 'Vacuum', 'Shelly-Heizraum': 'Shelly-Boiler', 'Shelly-Flur': 'Shelly-Hallway', 'WLED-Regal': 'WLED-Shelf', Wechselrichter: 'Solar-Inverter', 'ESP-Gewaechshaus': 'ESP-Greenhouse', 'Thermostat-Bad': 'Thermostat-Bath', Fernseher: 'TV', 'Zuhause-IoT': 'Home-IoT', 'Gäste': 'Guests', gast: 'guest', 'Lisas-Handy': 'Phone-Lisa', Kinder: 'Kids', Arbeit: 'Work', 'Fernseher Wohnzimmer': 'Living room TV' };
+const EN = { 'Smart Home zu Home Assistant': 'Smart home to Home Assistant', 'Einfahrt ohne Internet': 'Driveway without internet', 'AP-Flur': 'AP-Hallway', 'AP-Wohnen': 'AP-Living', Garten: 'Garden', Keller: 'Basement', 'x86/64 (virtuelle Maschine)': 'x86/64 (virtual machine)', 'Anbieter-Router': 'ISP-Router', Glasfaser: 'Fibre', '5G-Ersatz': '5G backup', Zuhause: 'Home', 'Annas-iPhone': 'iPhone-Anna', 'Schul-Laptop': 'School-Laptop', 'Sonos-Wohnzimmer': 'Sonos-Livingroom', 'Sonos-Kueche': 'Sonos-Kitchen', Trockner: 'Dryer', Waschmaschine: 'Washer', 'Drucker-HP': 'HP-Printer', 'Kamera-Einfahrt': 'Camera-Driveway', 'Kamera-Garten': 'Camera-Garden', Saugroboter: 'Vacuum', 'Shelly-Heizraum': 'Shelly-Boiler', 'Shelly-Flur': 'Shelly-Hallway', 'WLED-Regal': 'WLED-Shelf', Wechselrichter: 'Solar-Inverter', 'ESP-Gewaechshaus': 'ESP-Greenhouse', 'Thermostat-Bad': 'Thermostat-Bath', Fernseher: 'TV', 'Zuhause-IoT': 'Home-IoT', 'Gäste': 'Guests', gast: 'guest', 'Lisas-Handy': 'Phone-Lisa', Kinder: 'Kids', Arbeit: 'Work', 'Fernseher Wohnzimmer': 'Living room TV' };
 const named = (s) => (WH.code !== 'de' && EN[s]) || s;
 
 // ------------------------------------------------------------------- places
@@ -198,6 +198,37 @@ const BREAK = K === 'voll' && P[8] ? { [WH.idOf(P[8].mac)]: { pause: '', bed: '2
 const asleep = (bed) => { const m = /(\d+):(\d+)-(\d+):(\d+)/.exec(bed); if (!m) return false; const t = new Date(), now = t.getHours() * 60 + t.getMinutes(), a = +m[1] * 60 + +m[2], b = +m[3] * 60 + +m[4]; return a <= b ? now >= a && now < b : now >= a || now < b; };
 const accessOf = (d) => ({ can: K === 'voll' && !!d.router && !(d.off || []).includes('access'), now: d.router ? Object.keys(BREAK).filter((k) => BREAK[k].pause || asleep(BREAK[k].bed)) : [], list: d.router ? BREAK : {} });
 
+// rules of the router. A change is only for this visit, and a real one would
+// come back by itself, so this one does as well.
+const FW = (() => {
+	let k = 0;
+
+	const s = (type, v) => ({ id: 'cfg' + ++k, type, v }), iot = named('iot'), gast = named('gast'), at = (n) => (WIRED.find((w) => w[0] === n) || [])[4], who = (n) => P.find((p) => p.name === named(n)) || {};
+	const base = (name, v) => s('rule', Object.assign({ name, src: 'wan', target: 'ACCEPT' }, v));
+
+	return K !== 'voll' ? null : {
+		rev: 1, pending: null, back: null,
+		fw: [
+			s('defaults', { input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', synflood_protect: '1' }),
+			s('zone', { name: 'lan', network: ['lan'], input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT' }), s('zone', { name: 'wan', network: ['wan', 'wwan'], input: 'REJECT', output: 'ACCEPT', forward: 'DROP', masq: '1', mtu_fix: '1' }),
+			s('zone', { name: iot, network: [iot], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' }), s('zone', { name: gast, network: [gast], input: 'REJECT', output: 'ACCEPT', forward: 'REJECT' }),
+			s('forwarding', { src: 'lan', dest: 'wan' }), s('forwarding', { src: 'lan', dest: iot }), s('forwarding', { src: gast, dest: 'wan' }), s('forwarding', { src: iot, dest: 'wan' }),
+			base('Allow-DHCP-Renew', { proto: 'udp', dest_port: '68', family: 'ipv4' }), base('Allow-Ping', { proto: 'icmp', icmp_type: 'echo-request', family: 'ipv4' }), base('Allow-DHCPv6', { proto: 'udp', dest_port: '546', family: 'ipv6' }), base('Allow-ICMPv6-Input', { proto: 'icmp', family: 'ipv6', limit: '1000/sec' }),
+			s('rule', { name: named('Smart Home zu Home Assistant'), src: iot, dest: 'lan', dest_ip: [at('Home-Assistant')], dest_port: ['8123'], proto: ['tcp'], target: 'ACCEPT' }),
+			s('rule', { name: named('Einfahrt ohne Internet'), src: 'lan', src_mac: [(who('Kamera-Einfahrt').mac || '').toUpperCase()], dest: 'wan', proto: ['all'], target: 'REJECT' }),
+			s('rule', { name: 'DHCP + DNS ' + iot, src: iot, proto: ['tcp', 'udp'], dest_port: ['53', '67'], target: 'ACCEPT' }), s('rule', { name: 'DHCP + DNS ' + gast, src: gast, proto: ['tcp', 'udp'], dest_port: ['53', '67'], target: 'ACCEPT' }),
+			s('rule', { name: 'WireGuard', src: 'wan', proto: ['udp'], dest_port: ['51820'], target: 'ACCEPT' }),
+			s('redirect', { name: 'Nextcloud', src: 'wan', dest: 'lan', src_dport: '443', dest_ip: at('NAS'), dest_port: '443', proto: ['tcp'], target: 'DNAT' })
+		],
+		net: [s('route', { interface: 'lan', target: '10.8.0.0/24', gateway: at('NAS') })],
+		hosts: { [WIRED[0][1]]: { id: 'h1', ip: at('NAS'), name: 'NAS' }, [WIRED[1][1]]: { id: 'h2', ip: at('Home-Assistant'), name: 'homeassistant' } },
+		way: {}
+	};
+})();
+
+const back = () => { Object.assign(FW, FW.back, { back: null, pending: null, rev: FW.rev + 1 }); };
+const settle = () => { if (FW.pending && FW.pending.until < Date.now() / 1000) back(); };
+
 const without = [];
 let wiped = 0;
 
@@ -221,7 +252,7 @@ function offers(d) {
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S, part: { ubus_rpc_session: 'string', id: 'string', on: 'boolean' } } : {}) };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, firewall: S, routing: S, refused: S, path: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S, change: S, confirm: S, takeback: S, way: S, part: { ubus_rpc_session: 'string', id: 'string', on: 'boolean' } } : {}) };
 	return o;
 }
 
@@ -231,7 +262,7 @@ const memory = (d) => { const total = 254504960, free = total * (1 - d.ram / 100
 const partsOf = (d) => {
 	const off = d.off || [], r = !!d.router && K === 'voll', is = (k) => r ? { state: off.includes(k) ? 'off' : 'on' } : null;
 
-	return { role: d.router ? 'router' : 'ap', chosen: true, routes: !!d.router, ram: Math.round(memory(d).available / 1048576), flash: d.key === 'garten' ? 410 : 16384, list: { traffic: is('traffic') || { state: 'package', lack: ['nlbwmon'] }, access: is('access') || { state: 'role' }, content: is('content') || { state: 'role' }, ui: { state: d.key === 'garten' ? 'installer' : 'on', need: 700 } } };
+	return { role: d.router ? 'router' : 'ap', chosen: true, routes: !!d.router, ram: Math.round(memory(d).available / 1048576), flash: d.key === 'garten' ? 410 : 16384, list: { traffic: is('traffic') || { state: 'package', lack: ['nlbwmon'] }, access: is('access') || { state: 'role' }, firewall: is('firewall') || { state: 'role' }, content: is('content') || { state: 'role' }, ui: { state: d.key === 'garten' ? 'installer' : 'on', need: 700 } } };
 };
 
 const A = {
@@ -305,7 +336,7 @@ const A = {
 		const trunk = d.router ? ['lan1', 'lan2'] : d.uplink ? [] : ['wan'], single = { router: { lan3: 'lan' }, oben: { lan1: 'lan', lan2: 'lan', lan3: 'lan' }, unten: { lan1: 'lan', lan2: 'iot', lan3: 'lan' } }[d.key] || {};
 
 		return {
-			nets: all.map((x) => ({ name: named(x), dev: 'br-lan.' + VLAN[x][0], vlan: VLAN[x][0], up: true, addr: d.router ? VLAN[x][1] + '1' : x === 'lan' ? d.addr : undefined, mask: d.router || x === 'lan' ? 24 : undefined, wan: !d.router && x === 'lan' })),
+			nets: all.map((x) => ({ name: named(x), dev: 'br-lan.' + VLAN[x][0], vlan: VLAN[x][0], up: true, addr: d.router ? VLAN[x][1] + '1' : x === 'lan' ? d.addr : undefined, mask: d.router || x === 'lan' ? 24 : undefined, wan: !d.router && x === 'lan' })).concat(d.router ? [{ name: 'wan', dev: 'eth1', vlan: null, up: true, addr: '100.72.3.4', mask: 10, wan: true }, { name: 'wwan', dev: 'usb0', vlan: null, up: true, addr: '192.168.42.17', mask: 24, wan: true }] : []),
 			ssids: ap ? Object.fromEntries(Object.keys(WIFI).map((r) => [r, { ssid: ssidOf(r), net: named(WIFI[r][1]), isolate: r === 'phy1-ap1' }])) : {},
 			vlans: d.uplink ? [] : all.map((x) => ({ id: VLAN[x][0], dev: 'br-lan', ports: Object.assign(Object.fromEntries(trunk.map((p) => [p, x === 'lan' ? 'u' : 't'])), Object.fromEntries(Object.keys(single).filter((p) => single[p] === x).map((p) => [p, 'u']))) }))
 		};
@@ -363,6 +394,49 @@ const A = {
 	},
 	'wrthog.check': (d) => ({ at: Math.floor(Date.now() / 1000), router: !!d.router, list: [['route', 1, { dev: 'eth1' }], ['gateway', 1, { loss: 0, ms: 4.8 }], ['internet', 1, { loss: 0, ms: 9.6 }], ['dns', 1, null], ['dnsout', 1, null], ...(d.router ? [['ads', 1, { name: 'adblock', hit: 2 }]] : []), ['table', 1, { n: 1840, max: 65536 }], ['space', 1, { free: 48000 }]].map(([id, ok, v]) => ({ id, ok: !!ok, v })) }),
 	// a pretended update: 8 seconds per device
+	'wrthog.firewall': (d) => {
+		if (!d.router || !FW || (d.off || []).includes('firewall')) return { can: false };
+		settle();
+
+		const age = Math.floor((Date.now() - now0) / 1000) + 4e4, hits = {};
+
+		FW.fw.filter((s) => s.type === 'rule' || s.type === 'redirect').forEach((s, i) => { hits[s.v.name] = [Math.round(age * rnd(i, 41) / (i % 3 ? 400 : 20)), 0]; });
+		return { can: true, fw4: true, rev: String(FW.rev), now: Math.floor(Date.now() / 1000), pending: FW.pending, sections: FW.fw, hosts: FW.hosts, hits, skipped: [], lines: ['wan', 'wwan'], files: [] };
+	},
+	'wrthog.routing': (d) => {
+		if (!d.router || !FW || (d.off || []).includes('firewall')) return { can: false, routes: [], rules: [], sections: [] };
+
+		const own = Object.keys(VLAN).map((x) => ({ to: VLAN[x][1] + '0/24', dev: 'br-lan.' + VLAN[x][0], proto: 'kernel', src: VLAN[x][1] + '1', v6: false }));
+
+		return { can: true, rev: String(FW.rev), pending: FW.pending, sections: FW.net, rules: [], routes: [{ to: 'default', via: '100.64.0.1', dev: 'eth1', proto: 'static', metric: '10', v6: false }, { to: 'default', via: '192.168.42.129', dev: 'usb0', proto: 'static', metric: '20', v6: false }, ...own, ...FW.net.filter((s) => s.v.disabled !== '1').map((s) => ({ to: s.v.target, via: s.v.gateway, dev: 'br-lan.1', proto: 'static', type: s.v.type, metric: s.v.metric, v6: s.type === 'route6' }))], way: { can: true, rival: null, lines: [{ name: 'wan', dev: 'eth1', vpn: false }, { name: 'wwan', dev: 'usb0', vpn: false }], list: FW.way } };
+	},
+	'wrthog.refused': (d) => {
+		if (!d.router || !FW || (d.off || []).includes('firewall')) return { on: false };
+
+		const t = Math.floor(Date.now() / 1000), last = Math.floor(t / 3600), hours = {}, src = {}, ports = {}, add = (ip, l) => { src[ip] = { n: 0, p: {}, at: t - 60 * ip.length * 7 }; l.forEach(([p, n]) => { src[ip].n += n; src[ip].p[p] = n; }); };
+		const a = P.find((p) => p.net === 'gast'), b = P.find((p) => p.name === named('Drucker-HP')), c = P.find((p) => p.net === 'iot');
+
+		for (let i = 0; i < 24; i++) hours[last - i] = [Math.round(14 + 40 * rnd(last - i, 71) + (i === 9 ? 120 : 0)), Math.round(2 * rnd(last - i, 72)), 0];
+		// addresses that are reserved for examples
+		add('203.0.113.77', [['tcp/23', 184], ['tcp/2323', 61]]); add('198.51.100.14', [['tcp/445', 143]]); add('192.0.2.200', [['tcp/22', 88], ['tcp/3389', 41], ['tcp/5900', 12]]); add('203.0.113.9', [['udp/5060', 57]]); add('198.51.100.201', [['tcp/8080', 33], ['tcp/80', 21]]);
+		Object.values(src).forEach((x) => Object.keys(x.p).forEach((p) => { ports[p] = { n: ((ports[p] || {}).n || 0) + x.p[p] }; }));
+		return { on: true, since: t - 90000, now: t, hours, sources: src, ports, inner: a && b && c ? { [`${a.ip} ${b.ip} tcp 631`]: { n: 9, at: t - 900 }, [`${c.ip} 192.168.1.10 tcp 445`]: { n: 31, at: t - 300 } } : {} };
+	},
+	'wrthog.path': (d, a) => { const x = Object.keys(VLAN).find((v) => a.dst.startsWith(VLAN[v][1])), p = P.find((y) => y.ip === a.src), w = p && FW.way[WH.idOf(p.mac)]; return { ok: true, dev: x ? 'br-lan.' + VLAN[x][0] : w && w.line === 'wwan' ? 'usb0' : 'eth1' }; },
+	'wrthog.change': (d, a) => {
+		if (a.rev !== String(FW.rev)) return { error: 'changed' };
+
+		const t = Math.floor(Date.now() / 1000), l = a.ops.map((o) => Object.assign({}, o, { id: o.id.replace(/^new/, `x${FW.rev}_`) }, o.before ? { before: o.before.replace(/^new/, `x${FW.rev}_`) } : {})), hosts = Object.assign({}, FW.hosts);
+
+		l.filter((o) => o.type === 'host' && o.op === 'add').forEach((o) => { hosts[o.v.mac.toLowerCase()] = { id: o.id, ip: o.v.ip, name: o.v.name }; });
+		FW.back = { fw: FW.fw, net: FW.net, hosts: FW.hosts };
+		Object.assign(FW, { fw: WH.withOps(FW.fw, l, ['zone', 'forwarding', 'rule', 'redirect']), net: WH.withOps(FW.net, l, ['route', 'route6']), hosts, rev: FW.rev + 1, pending: { at: t, until: t + a.seconds } });
+		[FW.fw, FW.net].forEach((x) => x.forEach((s) => { delete s.fresh; }));
+		return { ok: true, pending: FW.pending };
+	},
+	'wrthog.confirm': () => { settle(); if (!FW.pending) return { error: 'late' }; FW.pending = FW.back = null; return { ok: true }; },
+	'wrthog.takeback': () => { if (!FW.pending) return { error: 'late' }; back(); return { ok: true }; },
+	'wrthog.way': (d, a) => { a.mac.split(',').forEach((m) => { if (a.line) FW.way[WH.idOf(m)] = { line: a.line, strict: !!a.strict }; else delete FW.way[WH.idOf(m)]; }); return { ok: true, way: A['wrthog.routing'](d).way }; },
 	'wrthog.release': (d) => {
 		const done = d.upAt && Date.now() - d.upAt > 8000;
 
@@ -391,7 +465,7 @@ const A = {
 		});
 		return Object.assign({ ok: true }, accessOf(d));
 	},
-	'wrthog.part': (d, a) => { d.off = (d.off || []).filter((x) => x !== a.id).concat(a.on ? [] : a.id); if (a.id === 'content' && !a.on) wiped = Math.floor(Date.now() / 3600e3); return Object.assign({ ok: true }, partsOf(d)); },
+	'wrthog.part': (d, a) => { if (a.id === 'firewall' && !a.on && FW && FW.pending) return { error: 'pending' }; d.off = (d.off || []).filter((x) => x !== a.id).concat(a.on ? [] : a.id); if (a.id === 'content' && !a.on) wiped = Math.floor(Date.now() / 3600e3); return Object.assign({ ok: true }, partsOf(d)); },
 	'wrthog.forget': (d, a) => { if (!a.mac) wiped = Math.floor(Date.now() / 3600e3); else { const id = WH.idOf(a.mac), i = without.indexOf(id); if (a.skip && i < 0) without.push(id); if (!a.skip && i >= 0) without.splice(i, 1); } return { ok: true }; },
 	'iwinfo.scan': (d, a) => ({ results: aps.filter((x) => x !== d).map((x) => ({ ssid: ssidOf(a.device), bssid: bssid(x, a.device).toUpperCase(), channel: x.radios[a.device][1], signal: -66 })).concat(NEIGHBOURS.filter((x) => (d.radios[a.device][0] === 2) === (x[1] < 15)).map(([ssid, channel, signal, width], k) => ({ ssid, bssid: 'E8:DF:70:00:0' + k + ':01', channel, signal: signal + d.col * 3, ht_operation: { channel_width: width } }))) }),
 	'wrthog.scan': () => { scanUntil = Date.now() + 6000; extra = true; return { scanning: 254 }; },

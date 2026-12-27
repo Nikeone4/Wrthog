@@ -57,7 +57,7 @@ function accessApply(done) {
 			w.conf().labels[key].pause = '';
 		}
 
-		c.commit('wrthog');
+		w.commit(c, 'wrthog');
 	}
 
 	if (!which('nft') || (!length(macs) && applied == ''))
@@ -148,9 +148,9 @@ return {
 				c.set('wrthog', key, 'bed', bed);
 		}
 
-		c.commit('wrthog');
+		w.commit(c, 'wrthog');
 		w.loadConfig();
-		req.defer();
+		w.later(req);
 		accessApply((ok) => req.reply({ ok, ...accessTable() }));
 	}
 };

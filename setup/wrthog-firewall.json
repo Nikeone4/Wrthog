@@ -1,0 +1,10 @@
+{
+	"wrthog-firewall": {
+		"description": "Wrthog: change routing and firewall",
+		"write": {
+			"ubus": {
+				"wrthog": [ "change", "confirm", "takeback", "way" ]
+			}
+		}
+	}
+}

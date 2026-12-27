@@ -16,6 +16,7 @@ const ROLE = { router: ['router', () => _('Router')], ap: ['wifi_tethering', () 
 const PART = {
 	ui: ['devices', () => _('Oberfläche'), () => _('Wrthog lässt sich direkt auf diesem Gerät öffnen')],
 	access: ['schedule', () => _('Internet-Pausen'), () => _('Geräten das Internet für eine Weile oder nachts abschalten'), () => _('Laufende Pausen und Schlafenszeiten enden sofort. Beim Einschalten gelten sie wieder.')],
+	firewall: ['shield', () => _('Firewall und Routing'), () => _('Wer darf wohin, Freigaben von außen, Routen, abgewiesene Zugriffe'), () => _('Deine Regeln und Routen gelten weiter, nur Wrthog zeigt sie nicht mehr. Eigene Wege einzelner Geräte und das Zählen enden.')],
 	content: ['travel_explore', () => _('Inhaltsanalyse'), () => _('Wofür das Internet genutzt wird, nach Art, Dienst und Gerät'), () => _('Die Zählung wird gelöscht und netifyd angehalten. Das gibt Arbeitsspeicher frei.')],
 	traffic: ['monitoring', () => _('Dienste je Gerät'), () => _('Welches Gerät wofür wie viel überträgt, mit nlbwmon'), () => _('Wrthog zeigt die Zahlen nicht mehr. nlbwmon zählt weiter.')]
 };
@@ -108,10 +109,13 @@ WH.does.part = async (arg, on) => {
 			// what the device offers has changed, so look at it again
 			await n.connect();
 			WH.emit('parts', n);
+			// what is shown of the firewall goes or comes at once
+			if (id === 'firewall' && n.has('wrthog.firewall')) [n.fw, n.routing, n.refused] = await n.call([['wrthog', 'firewall'], ['wrthog', 'routing'], ['wrthog', 'refused']]);
 			if (n.has('wrthog.services')) { const [s] = await n.call([['wrthog', 'services']]); if (!s.error) n.svc = s; }
 		}
 		WH.say(r.ok ? on ? _('{name}: eingeschaltet', { name: PART[id][1]() }) : _('{name}: ausgeschaltet', { name: PART[id][1]() })
-			: r.error === 'sink' ? _('netifyd würde Daten nach außen geben. Der Installer stellt das ab.')
+			: r.error === 'pending' ? _('Eine Änderung wartet auf dein Ja')
+				: r.error === 'sink' ? _('netifyd würde Daten nach außen geben. Der Installer stellt das ab.')
 				: r.error === 'memory' ? _('Dafür ist gerade zu wenig Arbeitsspeicher frei.') : _('Das Gerät hat das abgelehnt.'));
 	} catch (e) { WH.say(_('Das Gerät antwortet nicht.')); }
 	working.delete(arg);

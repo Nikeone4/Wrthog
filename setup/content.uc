@@ -352,7 +352,7 @@ return {
 			c.delete('wrthog', key, 'skip');
 		}
 
-		c.commit('wrthog');
+		w.commit(c, 'wrthog');
 		w.loadConfig();
 
 		if (req.args.skip) {

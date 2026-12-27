@@ -297,3 +297,27 @@ code.cmd{display:block;background:var(--inverse-surface);color:var(--inverse-on-
 h3.sub{margin:12px 16px 4px;font-size:14px}
 a.btn{text-decoration:none}
 pre.cmd{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.gap{margin-top:12px}
+.lead.off{background:var(--surface-container-highest);color:var(--on-surface-variant)}
+.link{color:var(--primary);font-weight:500;text-decoration:underline;font-size:inherit}
+.i.tiny{width:16px;height:16px;display:inline-block;vertical-align:-3px}
+
+/* who may reach whom */
+.matrix th,.matrix td{text-align:center!important;padding:4px 3px}
+.matrix th{vertical-align:bottom;font-size:12px;line-height:16px;white-space:normal;min-width:52px}
+.matrix td:first-child,.matrix th:first-child{text-align:left!important;min-width:98px;color:var(--on-surface)}
+.matrix td:first-child .zone{grid-auto-flow:column;justify-content:start;justify-items:start;gap:6px;font-size:13px}
+.matrix th:first-child{color:var(--on-surface-variant);font-weight:400}
+.zone{display:inline-grid;justify-items:center;align-items:center;gap:2px;overflow-wrap:anywhere}
+.zone .i{width:20px;height:20px;color:var(--on-surface-variant)}
+.cell{display:inline-grid;place-items:center;width:100%;min-width:44px;height:44px;border-radius:12px;background:var(--surface-container-highest);color:var(--on-surface-variant)}
+.cell.good{background:var(--good-container);color:var(--on-good-container)}
+.cell.warn{background:var(--warn-container);color:var(--on-warn-container)}
+.wide table{white-space:nowrap}.table.wide th,.table.wide td{text-align:left;padding-right:14px}
+.table.wide td:first-child{min-width:0;white-space:nowrap}
+tr.tap{cursor:pointer}tr.tap::before{display:none}
+@media (hover:hover){tr.tap:hover td{background:color-mix(in srgb,currentColor 6%,transparent)}}
+tr.dim{opacity:.5}
+.bars{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;align-items:end;height:120px;margin-top:12px}
+.bars i{display:block;background:var(--down);border-radius:3px 3px 0 0;min-height:1px}
+.axis{display:flex;justify-content:space-between;font-size:12px;line-height:16px;color:var(--on-surface-variant);margin-top:4px}
