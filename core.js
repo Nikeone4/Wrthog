@@ -6,7 +6,7 @@
 
 'use strict';
 
-window.WH = { version: '0.6.0', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
+window.WH = { version: '0.6.1', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
 
 (() => {
 
@@ -344,6 +344,8 @@ async function join(n) {
 		n.sid = n.sid || recall(n);
 		if (n.sid && await n.connect()) return true;
 		if (WH.password && await n.login(WH.password, WH.stay) && await n.connect()) return true;
+		// after a reload there is no password any more: that does not make it a different one
+		n.wrong = !!WH.password;
 		n.sid = '';
 		n.state = 'login';
 	} catch (e) {
@@ -360,7 +362,7 @@ WH.join = join;
 const trusted = (n) => WH.transport !== WH.live || WH.labelOf('t_' + n.id).name === n.addr;
 
 WH.adopt = async (n, password) => {
-	if (password !== undefined) { if (!await n.login(password, WH.stay) || !await n.connect()) return false; } else if (!await join(n)) return false;
+	if (password !== undefined) { if (!await n.login(password, WH.stay) || !await n.connect()) return false; n.wrong = false; } else if (!await join(n)) return false;
 
 	await WH.setLabel('t_' + n.id, n.addr, '');
 	return true;
@@ -525,6 +527,8 @@ WH.labelOf = (key) => net.labels[key.replace(/[^a-z0-9]/g, '_')] || {};
 WH.start = async () => {
 	WH.setLang(WH.keep('lang') || navigator.language);
 	net.labels = WH.keep('labels') || {};
+	// who chose to stay signed in means every device, also those that come later
+	WH.stay = !!WH.keep('sid');
 
 	let here = null;
 
@@ -567,8 +571,10 @@ WH.enter = async () => {
 };
 
 WH.leave = async () => {
-	for (const n of net.nodes.values())
-		if (n.online) n.call([['session', 'destroy', { ubus_rpc_session: n.sid }]]).catch(() => 0);
+	const end = (n) => n.online ? n.call([['session', 'destroy']]).catch(() => 0) : 0, all = Array.from(net.nodes.values());
+
+	// the first device last, the way to the others leads through it
+	await Promise.race([Promise.all(all.filter((n) => n !== net.entry).map(end)).then(() => end(net.entry)), new Promise((r) => setTimeout(r, 4000))]);
 	WH.password = null;
 	WH.keep('sid', null);
 	try { sessionStorage.clear(); } catch (e) { /* fine */ }
