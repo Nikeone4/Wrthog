@@ -3,7 +3,7 @@
 		"description": "Wrthog: watch the network",
 		"read": {
 			"ubus": {
-				"wrthog": [ "info", "nodes", "history", "links", "networks", "traffic", "content", "services", "relay" ],
+				"wrthog": [ "info", "nodes", "history", "links", "networks", "traffic", "content", "services", "release", "relay" ],
 				"system": [ "board", "info" ],
 				"network.interface": [ "dump" ],
 				"network.device": [ "status" ],

@@ -1,0 +1,10 @@
+{
+	"wrthog-update": {
+		"description": "Wrthog: update Wrthog itself from its fixed address",
+		"write": {
+			"ubus": {
+				"wrthog": [ "update" ]
+			}
+		}
+	}
+}

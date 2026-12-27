@@ -20,7 +20,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.6.1';
+const VERSION = '0.7.0';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -1047,10 +1047,10 @@ function contentWatch() {
 
 // the last hours added up, and every hour by service for a picture
 function contentTable(hours) {
-	let from = int(time() / 3600) - hours, use = {}, by = {}, all = {}, used = {};
+	let start = int(time() / 3600) - hours, use = {}, by = {}, all = {}, used = {};
 
 	for (let hour, h in usage) {
-		if (+hour <= from)
+		if (+hour <= start)
 			continue;
 
 		let b = by[hour] = {};
@@ -1101,9 +1101,9 @@ function atNight(bed) {
 	if (!m)
 		return false;
 
-	let t = localtime(), now = t.hour * 60 + t.min, from = +m[1] * 60 + +m[2], to = +m[3] * 60 + +m[4];
+	let t = localtime(), now = t.hour * 60 + t.min, start = +m[1] * 60 + +m[2], to = +m[3] * 60 + +m[4];
 
-	return from <= to ? now >= from && now < to : now >= from || now < to;
+	return start <= to ? now >= start && now < to : now >= start || now < to;
 }
 
 function accessApply(done) {
@@ -1382,6 +1382,49 @@ const allowed = (r) => {
 
 const S = { ubus_rpc_session: '' };
 
+// ----------------------------------------------------------------- updates
+//
+// New versions come from one address only. It can be changed in
+// /etc/config/wrthog, never from the web interface.
+
+const SOURCE = cursor().get('wrthog', 'main', 'source') || 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package';
+const PROGRESS = '/tmp/wrthog-update.json', SCRIPT = '/tmp/wrthog-update.sh';
+
+let latest = { version: null, at: 0, bad: false }, updating = 0;
+
+function newer(a, b) {
+	let x = split(a || '', '.'), y = split(b || '', '.');
+
+	for (let i = 0; i < 3; i++)
+		if (int(x[i]) != int(y[i]))
+			return int(x[i]) > int(y[i]);
+
+	return false;
+}
+
+const consent = () => index(cursor().get('rpcd', 'wrthog', 'write') || [], 'wrthog-update') >= 0;
+
+function progress() {
+	let p = parse(fs.readfile(PROGRESS) || '');
+
+	// a power cut or a full memory in the middle of it
+	if (p && p.state == 'busy' && time() - p.at > 420)
+		p = { ...p, state: 'failed', why: 'timeout' };
+
+	return p;
+}
+
+function look(done) {
+	run([ 'uclient-fetch', '-q', '-T', '20', '-O', '-', SOURCE + '/install.sh' ], (code, s) => {
+		let v = code == 0 ? match(s || '', /\nVERSION=([0-9]+\.[0-9]+\.[0-9]+)\n/)?.[1] : null;
+
+		latest = { version: v || latest.version, at: time(), bad: !v };
+		done(v ? s : null);
+	}, true);
+}
+
+const releaseTable = () => ({ installed: VERSION, newest: latest.version, checked: latest.at, bad: latest.bad, may: consent(), progress: progress() });
+
 const service = {
 	info: {
 		args: { ...S },
@@ -1512,6 +1555,58 @@ const service = {
 			}
 
 			return req.reply({ ok: true, labels: conf.labels });
+		}
+	},
+
+	// what is installed, what is new. Looks by itself once a day, but only on
+	// devices whose owner agreed to updates.
+	release: {
+		args: { fresh: false, ...S },
+		call: (req) => {
+			if (req.args.fresh ? time() - latest.at < 30 : !consent() || time() - latest.at < (latest.bad ? 3600 : 86400))
+				return req.reply(releaseTable());
+
+			req.defer();
+			look(() => req.reply(releaseTable()));
+		}
+	},
+
+	update: {
+		args: { lang: '', ...S },
+		call: (req) => {
+			if (!consent())
+				return req.reply({ error: 'refused' });
+
+			if (updating > time() - 60 || progress()?.state == 'busy')
+				return req.reply({ ok: true, ...releaseTable() });
+
+			updating = time();
+			req.defer();
+			look((s) => {
+				if (!s || !newer(latest.version, VERSION)) {
+					updating = 0;
+
+					return req.reply({ error: s ? 'current' : 'unreachable', ...releaseTable() });
+				}
+
+				fs.unlink(SCRIPT);
+				fs.writefile(SCRIPT, s);
+				fs.writefile(PROGRESS, sprintf('%J', { state: 'busy', from: VERSION, to: latest.version, at: time() }));
+
+				// a service of its own: the script stops this one here
+				call('service', 'delete', { name: 'wrthog-update' });
+				bus.error();
+				bus.call('service', 'add', { name: 'wrthog-update', instances: { run: { command: [ '/bin/sh', SCRIPT, SOURCE, req.args.lang == 'de' ? 'de' : 'en' ], env: { WRTHOG_AUTO: '1', PATH: '/usr/sbin:/usr/bin:/sbin:/bin' } } } });
+
+				if (bus.error()) {
+					fs.unlink(PROGRESS);
+					updating = 0;
+
+					return req.reply({ error: 'refused' });
+				}
+
+				req.reply({ ok: true, ...releaseTable() });
+			});
 		}
 	},
 

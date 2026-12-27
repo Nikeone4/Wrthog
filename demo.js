@@ -189,6 +189,9 @@ SERVICES['04:5d:4b:00:00:03'] = [['Netflix', 'video', 14, 0.01, 19, 23], ['ZDF',
 SERVICES['2c:f0:5d:00:00:02'] = [['Steam', 'games', 38, 0.01, 20, 22], ['Discord', 'chat', 0.9, 0.4, 18, 23], ['Windows-Updates', 'updates', 4.8, 0.01, 3, 5], ['Wikipedia', 'web', 0.3, 0.02, 15, 22]];
 SERVICES['00:11:32:00:00:01'] = [['Backblaze', 'cloud', 41, 0.99, 2, 4], ['Docker', 'cloud', 1.6, 0.01, 4, 5]];
 
+// one access point is ahead of the others, so there is something to update
+const NEXT = K === 'voll' ? WH.version.replace(/\d+$/, (x) => +x + 1) : WH.version;
+
 // services on the router, and breaks from the internet
 const SVC = { router: { adblock: { boot: true, run: null, state: 'enabled', blocked: 118432, feeds: ['adguard', 'certpl', 'hagezi'], last: '2026-12-27 04:10:07', wanted: true }, banip: { boot: true, run: true, state: 'active', blocked: 41207, feeds: ['turris', 'debl'], last: '2026-12-27 04:12:31', wanted: true }, sqm: { boot: true, run: null, wanted: true, lines: [{ dev: 'eth1', down: 900000, up: 450000 }] }, ddns: { boot: true, run: true, wanted: true, hosts: [{ name: 'zuhause.example.org', ago: 5400, bad: false }] }, nlbwmon: { boot: true, run: true }, netifyd: { boot: true, run: true }, miniupnpd: { boot: false, run: null } } };
 const BREAK = K === 'voll' && P[8] ? { [WH.idOf(P[8].mac)]: { pause: '', bed: '20:30-07:00' } } : {};
@@ -218,7 +221,7 @@ function offers(d) {
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S } : {}) };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S } : {}) };
 	return o;
 }
 
@@ -343,6 +346,14 @@ const A = {
 		}
 		return { available: true, wanted: true, on: true, since: Math.floor(Date.now() / 1000) - 5e5, hours: n, mem: 27, brakes: 0, kinds, use, by, skip: without };
 	},
+	// a pretended update: 8 seconds per device
+	'wrthog.release': (d) => {
+		const done = d.upAt && Date.now() - d.upAt > 8000;
+
+		if (d.upAt && !done && Date.now() - d.upAt > 4000) return { error: 'missing' };
+		return { installed: done || d.key === 'oben' ? NEXT : WH.version, newest: NEXT, checked: Math.floor(now0 / 1000) - 5400, bad: false, may: K === 'voll', progress: d.upAt ? { state: done ? 'done' : 'busy' } : null };
+	},
+	'wrthog.update': (d) => { d.upAt = Date.now(); return { ok: true, newest: NEXT }; },
 	'wrthog.services': (d) => ({ list: SVC[d.key] && K === 'voll' ? SVC[d.key] : d.col !== undefined ? { usteer: { boot: true, run: true } } : {}, resume: d.resume || {}, wg: null,
 		faults: K === 'voll' && d.key === 'garten' ? [{ id: 'cable', n: 14, last: 'Sun Dec 27 18:02:11', what: ['lan1'] }] : K === 'voll' && d.key === 'unten' ? [{ id: 'password', n: 23, last: 'Sun Dec 27 19:31:40', what: ['9c:7b:ef:05:06:07'] }] : [],
 		access: accessOf(d) }),
