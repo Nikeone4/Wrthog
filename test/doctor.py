@@ -26,7 +26,7 @@ with sync_playwright() as p:
     g.evaluate("WH.does.doctormode('off')"); g.wait_for_timeout(1500); t = T(g); ok('aus', 'Ausgeschaltet' in t and '→' not in t.split('Kanäle bei')[0], t[:400])
     g.evaluate("WH.does.doctormode('suggest')"); g.wait_for_timeout(1200); g.evaluate("()=>{WH.doctorPause=400;WH.open('doctor');WH.does.doctorlook()}"); g.wait_for_timeout(900); ok('hört sich um', 'Hört sich um' in T(g, '#sheet'), T(g, '#sheet')[:300] + str(g.evaluate("WH.sortedNodes().filter(n=>n.doc).map(n=>[n.label,n.doc.looking])"))); g.wait_for_timeout(13000); ok('fertig', 'Jetzt umhören' in T(g, '#sheet'), T(g, '#sheet')[:200])
     g.fill('#sheet input[type=time]', '04:10'); g.dispatch_event('#sheet input[type=time]', 'change'); g.wait_for_timeout(1200); ok('Uhrzeit', g.evaluate("WH.sortedNodes().filter(n=>n.doc).every(n=>n.doc.night==='04:10')"))
-    g = page('aps'); t = T(g); ok('nur Lesen: kein Schalter', 'Channel Doctor' in t and 'Vorschlagen' not in t and 'nur mit dem Recht' in t, t[:400])
+    g = page('aps'); t = T(g); ok('nur Lesen: kein Schalter', 'Channel Doctor' in t and 'Vorschlagen' not in t and 'Erlauben' in t, t[:400])
     g = page('solo'); ok('ohne Zusatzdienst keine Karte', 'Channel Doctor' not in T(g))
     g = page(lang='en-GB'); t = T(g); ok('Englisch', 'Channel 6 → 1' in t and 'Suggest' in t, t[:300])
     g = page(color_scheme='dark'); shot(g, 'd4'); ok('keine Skriptfehler', not err, err[:3]); b.close()
