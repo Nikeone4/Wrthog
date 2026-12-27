@@ -221,7 +221,7 @@ function offers(d) {
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S } : {}) };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, services: S, release: S, trace: S, check: S, relay: S, label: S, scan: S, probe: S, forget: S, ...(K === 'voll' ? { service: S, access: S, update: S } : {}) };
 	return o;
 }
 
@@ -346,6 +346,15 @@ const A = {
 		}
 		return { available: true, wanted: true, on: true, since: Math.floor(Date.now() / 1000) - 5e5, hours: n, mem: 27, brakes: 0, kinds, use, by, skip: without };
 	},
+	'wrthog.trace': (d) => {
+		const t = Math.floor(Date.now() / 1000), beat = d.router && K === 'voll', ev = [], cpu = [], noise = (d.key || 'x').charCodeAt(0);
+
+		// the router of the example has a job that comes back every 42 minutes
+		if (beat) for (let k = 14; k > 0; k--) { const a = t - 900 - (k - 1) * 2520 - (k * 37 % 50); ev.push({ at: a, end: a + 180 + k % 3 * 60, peak: 96 + k % 5, load: 1.4, part: { user: 71, sys: 18, net: 4, io: 1, host: 2 }, stuck: [], by: [{ n: 'adblock.sh', p: 74 }, { n: 'dnsmasq', p: 9 }, { n: 'netifyd', p: 5 }, { n: 'wrthogd', p: 1 }] }); }
+		for (let k = 600; k > 0; k--) { const s = t - k * 60; cpu.push(ev.some((e) => e.at < s && e.end >= s) ? 97 : 4 + (k * 7 + noise) % 9); }
+		return { now: t, t, since: t - 86400, cpus: d.router ? 1 : 4, cpu, ev, top: (beat ? [['adblock.sh', 4100], ['dnsmasq', 1300], ['netifyd', 1150], ['ksoftirqd', 420], ['wrthogd', 95]] : [['hostapd', 600], ['kworker', 380], ['ksoftirqd', 240], ['wrthogd', 130]]).map(([n, s]) => ({ n, s })) };
+	},
+	'wrthog.check': (d) => ({ at: Math.floor(Date.now() / 1000), router: !!d.router, list: [['route', 1, { dev: 'eth1' }], ['gateway', 1, { loss: 0, ms: 4.8 }], ['internet', 1, { loss: 0, ms: 9.6 }], ['dns', 1, null], ['dnsout', 1, null], ...(d.router ? [['ads', 1, { name: 'adblock', hit: 2 }]] : []), ['table', 1, { n: 1840, max: 65536 }], ['space', 1, { free: 48000 }]].map(([id, ok, v]) => ({ id, ok: !!ok, v })) }),
 	// a pretended update: 8 seconds per device
 	'wrthog.release': (d) => {
 		const done = d.upAt && Date.now() - d.upAt > 8000;

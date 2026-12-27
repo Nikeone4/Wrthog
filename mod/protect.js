@@ -42,6 +42,10 @@ const able = (n, m) => n.has('wrthog.' + m);
 const every = (group) => { const l = []; for (const n of nodes()) for (const k of Object.keys(n.svc.list || {})) if (S[k] && (!group || S[k][3] === group)) l.push({ n, k, x: n.svc.list[k] }); return l; };
 const inUse = (x) => x.wanted == null ? x.boot || x.run : x.wanted && (x.boot || x.run);
 
+// several lists, but hardly any names: they were not loaded properly
+const few = (e) => S[e.k][3] === 'block' && e.x.blocked > 0 && e.x.blocked < 5000 && (e.x.feeds || []).length > 2;
+const age = (e) => { const t = Date.parse(String(e.x.last || '').replace(' ', 'T')); return t ? (Date.now() - t) / 864e5 : 0; };
+
 // [tone, word]
 function state(e) {
 	const { n, k, x } = e, back = (n.svc.resume || {})[k];
@@ -49,10 +53,12 @@ function state(e) {
 	if (back) return ['warn', _('Pause bis {t}', { t: WH.when(back.at * 1000 + (n.offset || 0) * 1000) })];
 	if (x.state === 'paused') return ['warn', _('Pause')];
 	if (!inUse(x)) return ['off', _('ausgeschaltet')];
-	if (x.state === 'error' || x.run === false) return ['bad', _('Fehler')];
+	// adblock and others do their work and end, that is not a crash
+	if (x.state === 'error' || (x.run === false && (x.code || !x.state))) return ['bad', _('Fehler')];
 	if (x.state === 'processing' || x.state === 'running') return ['wait', _('lädt Listen')];
 	if (x.state === 'disabled' || x.state === 'stopped') return ['bad', _('läuft nicht')];
 	if (x.blocked === 0 && S[k][3] === 'block' && x.state) return ['warn', _('sperrt noch nichts')];
+	if (few(e)) return ['warn', _('sperrt auffällig wenig')];
 	return ['good', _('aktiv')];
 }
 
@@ -236,6 +242,8 @@ WH.rules.push(() => {
 		for (const e of every()) {
 			if (e.n !== n || !inUse(e.x) || (n.svc.resume || {})[e.k]) continue;
 			if (state(e)[0] === 'bad') r.push({ tone: 'bad', icon: S[e.k][2], title: _('{name} läuft nicht', { name: S[e.k][0] }), text: S[e.k][1](), act: `open|svc|${n.id}/${e.k}` });
+			else if (few(e)) r.push({ tone: 'warn', icon: 'shield', title: _('{name} sperrt auffällig wenig', { name: S[e.k][0] }), text: _('Nur {n} Domains aus {m} Listen. Lade sie neu.', { n: num(e.x.blocked), m: e.x.feeds.length }), act: `open|svc|${n.id}/${e.k}` });
+			else if (S[e.k][3] === 'block' && age(e) > 14) r.push({ tone: 'warn', icon: 'shield', title: _('Sperrlisten sind {n} Tage alt', { n: Math.round(age(e)) }), text: S[e.k][0], act: `open|svc|${n.id}/${e.k}` });
 			else if ((e.x.hosts || []).some((q) => q.bad)) r.push({ tone: 'warn', icon: 'public', title: _('{name} meldet einen Fehler', { name: S[e.k][0] }), text: e.x.hosts.filter((q) => q.bad).map((q) => q.name).join(', '), act: `open|svc|${n.id}/${e.k}` });
 		}
 	}

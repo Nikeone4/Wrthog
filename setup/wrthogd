@@ -20,7 +20,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.7.0';
+const VERSION = '0.7.1';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -316,6 +316,184 @@ function clientsOf(dev, i) {
 	return r;
 }
 
+// -------------------------------------------------------- flight recorder
+//
+// Once a minute: how busy was the processor really, and who was it? When it
+// gets busy, the names are written down, so nobody has to sit and wait for the
+// next time. Only names are kept, never arguments, they may hold passwords.
+
+const TRACE = 1440, EVENTS = 40, HZ = 100;
+
+let trace = parse(fs.readfile(`${TMP}/trace.json`) || '');
+
+if (type(trace) != 'object' || type(trace.ev) != 'array' || type(trace.cpu) != 'array')
+	trace = { t: 0, cpu: [], sum: {}, since: time(), ev: [] };
+
+fs.unlink(`${TMP}/trace.json`);
+
+let procsBefore = null, statBefore = null, event = null, calm = 0;
+
+function procName(pid, comm) {
+	// ksoftirqd/0, kworker/1:2-events: the number says nothing
+	comm = replace(replace(comm, /\/.*$/, ''), /[^A-Za-z0-9._+-]/g, '');
+
+	if (!match(comm, /^(sh|ash|bash|busybox|ucode|lua|python3?|perl)$/))
+		return comm;
+
+	// a script: its file name tells more than the name of the shell
+	let args = split(fs.readfile(`/proc/${pid}/cmdline`) || '', '\0');
+
+	for (let i = 1; i < length(args) && i < 6; i++) {
+		let m = match(args[i], /^[A-Za-z0-9._+\/-]*\/([A-Za-z0-9._+-]{2,32})$/);
+
+		if (m && !match(args[i], /\*|\.so$/))
+			return m[1];
+	}
+
+	return comm;
+}
+
+function readProcs() {
+	let r = {};
+
+	for (let d in fs.lsdir('/proc') || []) {
+		if (!match(d, /^[0-9]+$/))
+			continue;
+
+		let m = match(fs.readfile(`/proc/${d}/stat`) || '', /^[0-9]+ \((.*)\) (.) (.*)$/);
+
+		if (!m)
+			continue;
+
+		let f = split(m[3], ' ');
+
+		// own time, time of children that have ended, parent, start, state
+		r[d] = { c: m[1], s: m[2], p: f[0], own: +f[10] + +f[11], kids: +f[12] + +f[13], b: f[18] };
+	}
+
+	return r;
+}
+
+function readStat() {
+	let f = map(split(match(fs.readfile('/proc/stat') || '', /^cpu +([0-9 ]+)/)?.[1] || '', ' '), x => +x);
+
+	// user and nice, system, idle, waiting for storage, network and interrupts, taken by the host
+	return length(f) < 8 ? null : { user: f[0] + f[1], sys: f[2], idle: f[3], io: f[4], net: f[5] + f[6], host: f[7] };
+}
+
+function recorder(now, load) {
+	let p = readProcs(), s = readStat(), b = procsBefore, sb = statBefore;
+
+	procsBefore = p;
+	statBefore = s;
+
+	let gap = trace.t ? now - trace.t : 0;
+
+	trace.t = now;
+
+	if (!b || !s || !sb)
+		return;
+
+	let total = 0, part = {};
+
+	for (let k, v in s)
+		total += part[k] = max(0, v - sb[k]);
+
+	if (total < HZ)
+		return;
+
+	let pct = (v) => int(v * 100 / total + 0.5), busy = clamp(100 - pct(part.idle) - pct(part.io), 0, 100), by = {}, gone = {}, stuck = {};
+
+	// what a child had used before it ended is not new
+	for (let id, x in b)
+		if (!p[id] || p[id].b != x.b)
+			gone[x.p] = (gone[x.p] || 0) + x.own + x.kids;
+
+	for (let id, x in p) {
+		let o = b[id]?.b == x.b ? b[id] : null, v = x.own - (o?.own || 0) + (o ? max(0, x.kids - o.kids - (gone[id] || 0)) : x.kids);
+
+		if (x.s == 'D')
+			stuck[procName(id, x.c)] = true;
+
+		if (v > 0) {
+			let n = procName(id, x.c);
+
+			by[n] = (by[n] || 0) + v;
+			trace.sum[n] = (trace.sum[n] || 0) + v / HZ;
+		}
+	}
+
+	while (gap > 90 && gap < 3600) {
+		push(trace.cpu, null);
+		gap -= 60;
+	}
+
+	push(trace.cpu, busy);
+
+	while (length(trace.cpu) > min(TRACE, KEEP))
+		shift(trace.cpu);
+
+	// names that add up to nothing are only ballast
+	if (length(trace.sum) > 120)
+		for (let n in keys(trace.sum))
+			if (trace.sum[n] < 5)
+				delete trace.sum[n];
+
+	if (busy >= 60 || load >= 0.8 * CPUS) {
+		if (!event) {
+			event = { at: now - 60, end: now, n: 0, peak: 0, load: 0, part: {}, by: {}, stuck: [] };
+			push(trace.ev, event);
+
+			while (length(trace.ev) > EVENTS)
+				shift(trace.ev);
+		}
+
+		event.end = now;
+		event.n++;
+		event.peak = max(event.peak, busy);
+		event.load = max(event.load, load);
+		calm = 0;
+
+		for (let k, v in part)
+			if (k != 'idle')
+				event.part[k] = (event.part[k] || 0) + pct(v);
+
+		for (let k, v in by)
+			event.by[k] = (event.by[k] || 0) + v * 100.0 / total;
+
+		// keep the biggest only
+		let l = sort(keys(event.by), (x, y) => event.by[y] - event.by[x]);
+
+		for (let i = 12; i < length(l); i++)
+			delete event.by[l[i]];
+
+		for (let k in keys(stuck))
+			if (index(event.stuck, k) < 0 && length(event.stuck) < 5)
+				push(event.stuck, k);
+	}
+	else if (event && ++calm > 1)
+		event = null;
+
+	return busy;
+}
+
+function traceTable() {
+	let l = sort(keys(trace.sum), (a, b) => trace.sum[b] - trace.sum[a]);
+
+	return {
+		now: time(), t: trace.t, since: trace.since, cpus: CPUS, cpu: trace.cpu,
+		top: map(slice(l, 0, 8), n => ({ n, s: int(trace.sum[n]) })),
+		ev: map(trace.ev, e => {
+			let part = {}, k = sort(keys(e.by), (a, b) => e.by[b] - e.by[a]);
+
+			for (let x, v in e.part)
+				part[x] = int(v / e.n + 0.5);
+
+			return { at: e.at, end: e.end, peak: e.peak, load: int(e.load * 100) / 100, part, stuck: e.stuck, by: map(slice(k, 0, 5), n => ({ n, p: int(e.by[n] / e.n + 0.5) })) };
+		})
+	};
+}
+
 function pingAll(up, slot) {
 	if (conf.ping == 'off' || !up.router)
 		return;
@@ -449,8 +627,88 @@ function sample() {
 
 	let load = split(text('/proc/loadavg') || '0', ' '), m = meminfo();
 
-	hist.l = put(hist.l, encPct(+load[0] * 100 / CPUS));
+	// the length of the queue is only a stand-in for the first minute
+	hist.l = put(hist.l, encPct(recorder(now, +load[0]) ?? +load[0] * 100 / CPUS));
 	hist.m = put(hist.m, m.MemTotal ? encPct(100 - m.MemAvailable * 100.0 / m.MemTotal) : ' ');
+}
+
+// ------------------------------------------------------------- network check
+//
+// The questions somebody would ask by hand, one after the other.
+
+let checking = false, checked = null;
+
+function lookup(name, server, done) {
+	run([ 'nslookup', name, ...(server ? [ server ] : []) ], (code, s) => {
+		let hits = [], after = false;
+
+		for (let l in split(s || '', '\n')) {
+			if (match(l, /^Name:/))
+				after = true;
+
+			let m = after ? match(l, /^Address[ 0-9]*: *([0-9a-fA-F.:]+)/) : null;
+
+			if (m)
+				push(hits, m[1]);
+		}
+
+		done({ no: match(s || '', /NXDOMAIN|can't find|No answer/) != null, hits, dead: code != 0 && !length(hits) && !match(s || '', /NXDOMAIN|can't find|No answer/) });
+	}, true);
+}
+
+function checkNet(done) {
+	let up = uplinks(), w = up.wan[0], r = [], add = (id, ok, v) => push(r, { id, ok, v }), left = 0,
+	    one = (f) => { left++; f(() => { if (--left == 0) done({ at: time(), router: up.router, list: r }); }); },
+	    ping = (id, target) => one(next => run([ 'ping', '-c', '4', '-W', '2', '-q', target ], (code, s) => {
+		let loss = match(s || '', /([0-9]+)% packet loss/), ms = match(s || '', /= [0-9.]+\/([0-9.]+)\//);
+
+		add(id, loss != null && +loss[1] < 50, { loss: loss ? +loss[1] : 100, ms: ms ? +ms[1] : null });
+		next();
+	    }, true));
+
+	left++;
+	add('route', w != null, w ? { dev: w.dev } : null);
+
+	if (w?.gw)
+		ping('gateway', w.gw);
+
+	ping('internet', '9.9.9.9');
+	one(next => lookup('openwrt.org', null, (a) => { add('dns', length(a.hits) > 0, null); next(); }));
+	one(next => lookup('openwrt.org', '9.9.9.9', (a) => { add('dnsout', length(a.hits) > 0, null); next(); }));
+
+	// does the ad blocker really block? Two names that every list has.
+	for (let n in [ 'adblock', 'adblock-fast', 'adblock-lean', 'adguardhome' ])
+		if (up.router && length(fs.glob(`/etc/rc.d/S[0-9][0-9]${n}`))) {
+			let hit = 0, ask = 0;
+
+			for (let name in [ 'doubleclick.net', 'googleadservices.com' ])
+				one(next => lookup(name, '127.0.0.1', (a) => {
+					ask++;
+
+					if (a.no || (length(a.hits) && !length(filter(a.hits, x => !match(x, /^(0\.0\.0\.0|127\.|::1?$)/)))))
+						hit++;
+
+					if (ask == 2)
+						add('ads', hit == 2, { name: n, hit });
+
+					next();
+				}));
+
+			break;
+		}
+
+	let c = +text('/proc/sys/net/netfilter/nf_conntrack_count'), m = +text('/proc/sys/net/netfilter/nf_conntrack_max');
+
+	if (m)
+		add('table', c < m * 0.8, { n: c, max: m });
+
+	let st = fs.statvfs ? fs.statvfs('/overlay') || fs.statvfs('/') : null;
+
+	if (st?.blocks)
+		add('space', st.bavail * 100 / st.blocks >= 8, { free: int(st.bavail * (st.frsize || st.bsize) / 1024) });
+
+	if (--left == 0)
+		done({ at: time(), router: up.router, list: r });
 }
 
 // -------------------------------------------------------------- discovery
@@ -1558,6 +1816,27 @@ const service = {
 		}
 	},
 
+	// who was busy, and when
+	trace: {
+		args: { ...S },
+		call: (req) => req.reply(traceTable())
+	},
+
+	check: {
+		args: { ...S },
+		call: (req) => {
+			if (checked && time() - checked.at < 10)
+				return req.reply(checked);
+
+			if (checking)
+				return req.reply({ error: 'busy' });
+
+			checking = true;
+			req.defer();
+			checkNet((r) => { checking = false; checked = r; req.reply(r); });
+		}
+	},
+
 	// what is installed, what is new. Looks by itself once a day, but only on
 	// devices whose owner agreed to updates.
 	release: {
@@ -1797,6 +2076,8 @@ if (uloop.signal)
 		uloop.signal(s, () => {
 			if (hist.n > 1)
 				fs.writefile(`${TMP}/history.json`, sprintf('%J', hist));
+
+			fs.writefile(`${TMP}/trace.json`, sprintf('%J', trace));
 
 			if (length(usage))
 				fs.writefile(`${TMP}/content.json`, sprintf('%J', { since: contentSince, kinds, usage }));

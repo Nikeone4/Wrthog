@@ -46,7 +46,7 @@ WH.module({
 
 			n.sys = {
 				raw: i.load ? i.load[0] / 65536 : null,
-				load: i.load && cpus ? clamp(i.load[0] / 65536 / cpus * 100, 0, 100) : null,
+				load: n.trace && n.trace.cpu.length && n.trace.cpu[n.trace.cpu.length - 1] != null ? n.trace.cpu[n.trace.cpu.length - 1] : i.load && cpus ? clamp(i.load[0] / 65536 / cpus * 100, 0, 100) : null,
 				ram: m.total ? clamp(100 - (m.available || m.free + (m.cached || 0)) / m.total * 100, 0, 100) : null,
 				flash: r.total ? r.used / r.total * 100 : null,
 				up: i.uptime
