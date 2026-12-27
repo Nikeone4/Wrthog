@@ -105,6 +105,21 @@ WH.card({
 	html: () => { const v = volumes(); return h`${WH.head(_('Wer überträgt am meisten?'))}${WH.list(v.by.slice(0, 10).map((x) => WH.row({ icon: WH.clientIcon(x.c), title: WH.clientName(x.c), bar: x.sum / v.by[0].sum * 100, end: h`${WH.volume(x.sum)}<span>${WH.pct(x.sum / v.all * 100)}</span>`, act: 'open|client|' + x.c.id })))}`; }
 });
 
+// the same volume by kind of device and by your own tags
+WH.card({
+	page: 'traffic', id: 'kinds', order: 25,
+	when: () => volumes().by.length > 2 && WH.allTags(volumes().by.map((x) => x.c)).length > 1,
+	html: () => {
+		const v = volumes(), sum = new Map();
+
+		v.by.forEach((x) => WH.tagsOf(x.c).forEach((t) => sum.set(t, (sum.get(t) || 0) + x.sum)));
+
+		const l = Array.from(sum).sort((a, b) => b[1] - a[1]).slice(0, 10);
+
+		return h`${WH.head(_('Nach Art und Tag'))}${WH.list(l.map(([t, x]) => WH.row({ icon: WH.tagIcon(t), title: WH.tagName(t), bar: x / l[0][1] * 100, end: h`${WH.volume(x)}<span>${WH.pct(x / v.all * 100)}</span>`, act: 'showtag|' + t })))}`;
+	}
+});
+
 WH.card({
 	page: 'traffic', id: 'apps', order: 30,
 	when: () => !!apps() && Object.keys(apps()).length > 0,

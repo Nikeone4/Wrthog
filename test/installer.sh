@@ -38,7 +38,7 @@ wget -q -O /tmp/wrthog.sh \$S/install.sh
 run "ohne Quelle" "" /tmp/wrthog.sh; run "falsche Adresse" "" /tmp/wrthog.sh http://127.0.0.51:8123/gibtsnicht de
 run "Nein gesagt" "n\n" /tmp/wrthog.sh \$S de; state
 run "zu kurzes Passwort" "j\nkurz\nkurz\nn\n" /tmp/wrthog.sh \$S de; state
-run "Installation, nur Lesen" "j\nGeheim \"x\" 12\nGeheim \"x\" 12\nn\n" /tmp/wrthog.sh \$S de; state; echo "    -> Anmeldung \$(login 'Geheim "x" 12'), falsches Passwort \$(login falschfalsch)"
+run "Installation, nur Lesen" "j\nGeheim \"x\" 12\nGeheim \"x\" 12\nn\nj\n" /tmp/wrthog.sh \$S de; state; echo "    -> Anmeldung \$(login 'Geheim "x" 12'), falsches Passwort \$(login falschfalsch)"
 cat /lib/upgrade/keep.d/wrthog | sed 's/^/    keep /'; ls -la /www/wrthog/setup /usr/sbin/wrthogd /etc/init.d/wrthog | sed 's/^/    /'; cat /tmp/dienst.log /tmp/procd.log
 echo "    über http: \$(wget -q -O - http://127.0.0.50/wrthog/node.json)"
 run "Update von sich selbst, mit Rechten" "y\nn\ny\n" /tmp/wrthog.sh http://127.0.0.50/wrthog en; state; uci show rpcd.wrthog | sed 's/^/    /'

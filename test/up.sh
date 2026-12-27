@@ -12,7 +12,7 @@ shift; stop; rm -rf /tmp/nw; mkdir -p /tmp/nw /var/run/ubus /etc/config /www /tm
 declare -A IP=([oben]=127.0.0.8 [unten]=127.0.0.9 [garten]=127.0.0.10 [router]=127.0.0.2) UC=([oben]=25.12 [unten]=24.10 [garten]=23.05 [router]=25.12)
 for n in ${@:-oben unten garten router}; do
 	D=/tmp/nw/$n; mkdir -p $D/{ubus,config,www/wrthog/mod,tmp}
-	cp -r $F/www/wrthog/. $D/www/wrthog/; echo "{\"app\":\"wrthog\",\"api\":1,\"version\":\"0.3.0\",\"id\":\"id$n\"}" > $D/www/wrthog/node.json
+	cp -r $F/www/wrthog/. $D/www/wrthog/; echo "{\"app\":\"wrthog\",\"api\":1,\"version\":\"0.4.0\",\"id\":\"id$n\"}" > $D/www/wrthog/node.json
 	cp $F/etc/config/wrthog $D/config/ 2>/dev/null
 	PW='$1$$9kIM2qTVaYwsKkf7lMAYR1'; [ $n = unten ] && [ -n "$ANDERES" ] && PW=$($P/bin/uhttpd -m "anderes-Passwort")
 	printf "config login\n\toption username 'root'\n\toption password 'x'\n\tlist read '*'\n\tlist write '*'\n\nconfig login 'wrthog'\n\toption username 'wrthog'\n\toption password '%s'\n\tlist read 'wrthog'\n\tlist write 'wrthog'\n" "$PW" > $D/config/rpcd
@@ -20,7 +20,9 @@ for n in ${@:-oben unten garten router}; do
 	false && printf "config wifi-device 'radio0'\n\toption type 'mac80211'\n\toption band '2g'\n\toption channel '6'\n\toption htmode 'HE40'\n\nconfig wifi-iface 'default_radio0'\n\toption device 'radio0'\n\toption mode 'ap'\n\toption ssid 'Zuhause'\n\toption encryption 'psk2'\n\toption key 'geheim-geheim'\n" > $D/config/wireless
 	R=$P/sbin/rpcd; H=$P/bin/uhttpd; [ $n = garten ] && R=$HOST/ow23/sbin/rpcd && H=$HOST/ow23/bin/uhttpd
 	U=$HOST/uc-${UC[$n]}
+	declare -A NAME=([oben]=AP-Oben [unten]=AP-Unten [garten]=Garten [router]=Router)
 	cat > $D/run.sh <<E
+hostname ${NAME[$n]}
 mount --bind $D/ubus /var/run/ubus && mount --bind $D/config /etc/config && mount --bind $D/www /www && mount --bind $D/tmp /tmp/wrthog || exit 1
 $( [ $n = router ] && echo "mount --bind $T/fake-nlbw /usr/sbin/nlbw" )
 $( [ $n = unten ] && echo "mount --bind $T/fake-lldpcli /usr/sbin/lldpcli" )
@@ -31,7 +33,7 @@ $( [ -z "$OHNE_DIENST" ] && echo "$U/bin/ucode -L '$U/lib/ucode/*.so' $F/usr/sbi
 $( [ $n = garten ] && echo env LD_LIBRARY_PATH=$HOST/ow23/lib:$HOST/ow/lib ) $H -f -h /www -p ${IP[$n]}:80 -u /ubus -U /var/run/ubus/ubus.sock >>$D/uhttpd.log 2>&1 & echo \$! >> /tmp/nw/pids
 wait
 E
-	setsid unshare -m bash $D/run.sh >$D/run.log 2>&1 &
+	setsid unshare -m -u bash $D/run.sh >$D/run.log 2>&1 &
 	echo $! >> /tmp/nw/pids
 done
 sleep 2.5

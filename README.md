@@ -8,10 +8,29 @@ your OpenWrt devices, in one interface made with Material Design. It runs on
 the devices themselves: no controller, no cloud. The interface speaks English
 and German. ([Kurzfassung auf Deutsch](README.de.md))
 
-> **Status:** early version, not yet proven on real devices. It is tested
-> against OpenWrt's own rpcd, uhttpd, uci, ucode and umdns (23.05 to 25.12).
-> The answers of iwinfo, hostapd, usteer, DAWN and nlbwmon are simulated after
-> their source code, mwan3 is untested. Reports are very welcome.
+**[Try it with an example network](https://nikeone4.github.io/Wrthog/)**, nothing to install.
+
+> **Status:** early version. It runs on Zyxel WSM20 access points with OpenWrt
+> 25.12.6 and usteer. Everything else is tested against OpenWrt's own rpcd,
+> uhttpd, uci, ucode and umdns (23.05 to 25.12), with simulated answers of
+> DAWN, nlbwmon and lldpd. mwan3 and VLANs on real switches are untested.
+> Reports are very welcome.
+
+## What you see
+
+* **Clients:** how good the connection is and why it is slow, roaming, signal
+  and traffic over 24 hours, which network they are in
+* **Recognition:** maker, kind and often the model of a client, from its
+  address, its name and what it announces over mDNS
+* **Tags:** phones, cameras, smart home and so on by themselves, plus your
+  own. Search and filter by them, see the traffic per tag
+* **Networks and VLANs:** which SSID leads into which network, tagged and
+  untagged ports, and a warning when a VLAN ends on the way
+* **Access points:** load, ports, channels, airtime and what to improve
+* **Internet:** response time, loss, outages, several lines
+
+Networks and VLANs are only shown so far. Channel, width and transmit power
+can be changed as well, if you allow it during the installation.
 
 ## What makes it fit
 
@@ -27,7 +46,8 @@ where it finds what it needs.
 | `usteer` or `DAWN` | how well every access point hears a client, access points without Wrthog |
 | `nlbwmon` | services per client |
 | `mwan3` | state of several internet lines |
-| `umdns`, `lldpd` | more ways to find devices |
+| `umdns` | recognises televisions, speakers and printers better, finds devices |
+| `lldpd` | finds devices, shows which port leads where |
 | a router of another make | everything but the readings of the internet line |
 
 ## Install
@@ -44,6 +64,9 @@ The script checks the device, tells what it will do and asks before it changes
 anything. Then open `http://<device>/wrthog/`. Use the same password on all
 devices, then one tap connects them.
 
+To update, run the same line again. Names, tags and the password stay. Wrthog
+then asks for the password once more.
+
 Remove it again with `sh /www/wrthog/install.sh remove`.
 
 ## How it works
@@ -52,7 +75,7 @@ Remove it again with `sh /www/wrthog/install.sh remove`.
                           └──── wrthogd ── relay ── /ubus of the other devices
 
 * `files/www/wrthog/` is the interface: plain JavaScript without a build
-  step or framework, about 130 kB compressed. The browser does the work.
+  step or framework, about 175 kB compressed. The browser does the work.
 * `files/usr/sbin/wrthogd` is an optional helper in ucode. It samples once a
   minute into RAM (never to flash), finds other devices and passes requests on
   to them. How much it remembers depends on the free memory.

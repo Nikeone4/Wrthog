@@ -21,6 +21,28 @@ const radioNo = (d) => substr(d, 3, 1);
 	for (let d, r in N.r)
 		s += `config wifi-device 'radio${radioNo(d)}'\n\toption type 'mac80211'\n\toption band '${r[0] < 3000 ? '2g' : '5g'}'\n\toption channel '${r[1]}'\n\toption htmode '${r[2]}'\n\toption txpower '${r[3]}'\n\nconfig wifi-iface 'default_radio${radioNo(d)}'\n\toption device 'radio${radioNo(d)}'\n\toption mode 'ap'\n\toption ssid 'Zuhause'\n\toption encryption 'psk2'\n\toption key 'geheim-geheim'\n\n`;
 	fs.writefile('/etc/config/wireless', s);
+	if (me == 'oben')
+		fs.writefile('/etc/config/network', `config bridge-vlan
+	option device 'br-lan'
+	option vlan '1'
+	list ports 'wan:u*'
+	list ports 'lan1:u*'
+
+config bridge-vlan
+	option device 'br-lan'
+	option vlan '20'
+	list ports 'wan:t'
+	list ports 'lan2:u*'
+
+`);
+	else if (me == 'unten')
+		fs.writefile('/etc/config/network', `config switch_vlan
+	option device 'switch0'
+	option vlan '1'
+	option vid '20'
+	option ports '0t 1 5t'
+
+`);
 }
 function reload() {
 	let u = require('uci').cursor();
@@ -131,7 +153,7 @@ if (length(N.r)) {
 pub('luci-rpc', { getHostHints: () => { let o = {}; if (me != 'router') return { 'D8:EC:E5:00:02:01': { ipaddrs: [ '127.0.0.2' ], ip6addrs: [] } };
 	for (let p in people) o[uc(p[0])] = { ipaddrs: [ '192.168.1.' + (30 + ord(p[0], 16) % 60) ], ip6addrs: [], name: p[1] }; for (let w in wired) o[uc(w[0])] = { ipaddrs: [ w[2] ], ip6addrs: [], name: w[1] }; return o; } });
 if (length(N.r))
-	pub('network.wireless', { status: () => { let o = {}, u = require('uci').cursor(); for (let d in keys(N.r)) { let c = u.get_all('wireless', 'radio' + radioNo(d)); o['radio' + radioNo(d)] = { up: time() >= away, pending: time() < away, config: { channel: c.channel, htmode: c.htmode, band: c.band, txpower: c.txpower }, interfaces: [ { section: 'default_radio' + radioNo(d), ifname: d, config: { mode: 'ap', ssid: 'Zuhause' } } ] }; } return o; } });
+	pub('network.wireless', { status: () => { let o = {}, u = require('uci').cursor(); for (let d in keys(N.r)) { let c = u.get_all('wireless', 'radio' + radioNo(d)); o['radio' + radioNo(d)] = { up: time() >= away, pending: time() < away, config: { channel: c.channel, htmode: c.htmode, band: c.band, txpower: c.txpower }, interfaces: [ { section: 'default_radio' + radioNo(d), ifname: d, config: { mode: 'ap', ssid: 'Zuhause', network: [ 'lan' ], key: 'geheim-geheim' } } ] }; } return o; } });
 pub('service', { event: (a) => { if (a.data?.package == 'wireless') reload(); system(`echo '${sprintf('%J', a)}' >> /tmp/nw/${me}/service.log`); return {}; } });
 print('mock ', me, ' ready\n');
 uloop.run();

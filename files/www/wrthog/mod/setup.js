@@ -116,13 +116,13 @@ WH.sheets.find = () => {
 	if (q) {
 		WH.pages.forEach((p) => { if (hit(p.title())) rows.push(WH.row({ icon: p.icon, title: p.title(), sub: _('Seite'), more: true, act: 'go|' + p.id })); });
 		WH.sortedNodes().forEach((n) => { if (hit(n.label, n.name, n.addr, n.board.model)) rows.push(WH.nodeRow(n, i)); });
-		Array.from(net.clients.values()).filter((c) => hit(WH.clientName(c), c.hint, c.ip, c.mac)).sort((a, b) => (WH.where(b, i) ? 1 : 0) - (WH.where(a, i) ? 1 : 0)).slice(0, 30).forEach((c) => rows.push(WH.clientRow(c, i)));
+		Array.from(net.clients.values()).filter((c) => { const x = WH.identify(c); return hit(WH.clientName(c), c.hint, c.ip, c.mac, x.vendor, x.model, WH.tagsOf(c).map(WH.tagName).join(' ')); }).sort((a, b) => (WH.where(b, i) ? 1 : 0) - (WH.where(a, i) ? 1 : 0)).slice(0, 30).forEach((c) => rows.push(WH.clientRow(c, i)));
 		WH.modules.forEach((m) => { if (hit(m.title())) rows.push(WH.row({ icon: m.icon, title: m.title(), sub: _('Modul'), more: true, act: 'open|module|' + m.id })); });
 	}
 	return {
 		title: _('Suchen'),
 		parts: [
-			{ key: 'q', html: h`<label class="search">${WH.icon('search')}<input id="find" type="search" data-input="find" placeholder="${_('Gerät, Adresse oder Seite')}" aria-label="${_('Suchen')}" autocomplete="off"></label>` },
+			{ key: 'q', html: h`<label class="search">${WH.icon('search')}<input id="find" type="search" data-input="find" placeholder="${_('Gerät, Hersteller, Tag oder Seite')}" aria-label="${_('Suchen')}" autocomplete="off"></label>` },
 			{ key: 'r', html: q ? WH.list(rows, _('Nichts gefunden.')) : h`<p class="note">${_('Suche nach Namen, IP- oder MAC-Adresse.')}</p>` }
 		]
 	};

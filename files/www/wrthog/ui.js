@@ -232,6 +232,7 @@ function renderNow() {
 
 	document.body.classList.toggle('locked', net.entry.state !== 'ok');
 	$('#gate').hidden = !login;
+	if (login && net.entry.stale && !$('#problem').textContent) $('#problem').textContent = _('Nach dem Update bitte einmal neu anmelden.');
 	$('#wait').hidden = login || net.entry.state === 'ok';
 	if (net.entry.state === 'down') $('#wait p').textContent = _('Keine Verbindung. Ich versuche es weiter.');
 	if (net.entry.state !== 'ok') return;
@@ -325,7 +326,7 @@ does.close = () => WH.close();
 does.live = () => WH.setTime(null);
 does.at = (t) => { const v = +t, st = net.store; if (st.T.length && v < span()[0]) S.range = 24; WH.setTime(v); };
 does.range = () => { S.range = S.range === 24 ? 1 : S.range === 1 ? 6 : 24; renderNow(); };
-does.filter = (k) => { S.filter = k; renderNow(); };
+does.filter = (k) => { S.filter = k; if (k === 'all') S.tag = S.net = null; renderNow(); };
 does.sort = (k) => { S.sort = k; renderNow(); };
 does.copy = async (what) => {
 	const el = $('#' + what);

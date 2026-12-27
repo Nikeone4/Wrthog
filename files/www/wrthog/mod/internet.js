@@ -154,7 +154,7 @@ WH.wanEvents = () => {
 };
 
 // value that is measured once a minute, also between two measurements
-const recent = (key, i) => {
+const recent = WH.recent = (key, i) => {
 	for (let k = i; k >= 0 && st.T[i] - st.T[k] < 130e3; k--) { const v = st.at(key, k); if (v != null) return v; }
 	return null;
 };
@@ -182,7 +182,7 @@ WH.card({
 		const i = WH.i(), s = state(i), l = WH.line(s.p), router = WH.node(WH.wan.node), on = WH.online ? WH.online(i).length : 0;
 
 		return h`<div class="hero ${s.gone ? 'bad' : ''}"><h1>${s.gone ? _('Kein Internet') : s.tone === 'warn' ? _('Internet ist gestört') : _('Internet läuft')}</h1><p>${[WH.isLive() ? null : WH.when(WH.view.t), s.p && _('über {name}', { name: WH.lineName(s.p) }), WH.isLive() && l && l.since && !s.gone && _('seit {span}', { span: WH.span(l.since) }), _('{n} Geräte im Netz', { n: on })].filter(Boolean).join(', ')}</p>
-			<div class="figures"><div><b>${WH.rate(st.at('w/d', i))}</b><span>${_('Download')}</span></div><div><b>${WH.rate(st.at('w/u', i))}</b><span>${_('Upload')}</span></div>${s.l != null ? h`<div><b>${WH.ms(s.l)}</b><span>${_('Antwortzeit')}</span></div>` : ''}${s.x != null ? h`<div><b>${WH.pct(s.x)}</b><span>${_('Verlust')}</span></div>` : ''}</div>
+			<div class="figures"><div><b>${WH.rate(recent('w/d', i))}</b><span>${_('Download')}</span></div><div><b>${WH.rate(recent('w/u', i))}</b><span>${_('Upload')}</span></div>${s.l != null ? h`<div><b>${WH.ms(s.l)}</b><span>${_('Antwortzeit')}</span></div>` : ''}${s.x != null ? h`<div><b>${WH.pct(s.x)}</b><span>${_('Verlust')}</span></div>` : ''}</div>
 			<div class="panel">${WH.chart('wan', { h: 150, unit: 'Mbit/s', label: _('Durchsatz der Internetleitung'), bands: WH.outages, series: [{ name: _('Download'), key: 'w/d', color: 'var(--down)', fill: true }, { name: _('Upload'), key: 'w/u', color: 'var(--up)' }] })}<div class="legend"><span><i style="background:var(--down)"></i>${_('Download')}</span><span><i style="background:var(--up)"></i>${_('Upload')}</span><span>Mbit/s</span>${WH.outages(...WH.window()).length ? h`<span><i style="background:var(--error);opacity:.4"></i>${_('Ausfall')}</span>` : ''}</div></div></div>`;
 	}
 });

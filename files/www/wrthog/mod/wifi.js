@@ -16,6 +16,7 @@ const bandOf = WH.bandOf = (f) => f < 3000 ? 2 : f < 5945 ? 5 : f < 7200 ? 6 : 6
 WH.bandName = (b) => b === 2 ? '2,4 GHz'.replace(',', WH.code === 'de' ? ',' : '.') : b + ' GHz';
 WH.channelOf = (f) => f === 2484 ? 14 : f < 3000 ? (f - 2407) / 5 : f < 5945 ? (f - 5000) / 5 : (f - 5950) / 5;
 
+const MINUTE = 60e3;
 const s8 = (v) => v > 127 && v < 256 ? v - 256 : v;
 const idOf = WH.idOf = (mac) => mac.toLowerCase().replace(/[^0-9a-f]/g, '');
 
@@ -61,8 +62,11 @@ function heard(n, d, m, t, dt) {
 	let down = null, up = null;
 
 	if (old && dt > 0 && m.tx >= old.tx && m.rx >= old.rx) { down = (m.tx - old.tx) * 8 / 1e6 / dt; up = (m.rx - old.rx) * 8 / 1e6 / dt; }
-	if (old && m.sent - old.sent > 15 && m.again >= old.again) c.retry = clamp((m.again - old.again) / (m.sent - old.sent + m.again - old.again) * 100, 0, 60);
+	// a single second says little about lost packets, the last minute does
+	m.past = (old ? old.past : []).filter((x) => t - x.t < MINUTE && m.sent >= x.sent && m.again >= x.again);
+	if (m.past.length && m.sent - m.past[0].sent > 40) c.retry = clamp((m.again - m.past[0].again) / (m.sent - m.past[0].sent + m.again - m.past[0].again) * 100, 0, 100);
 	else if (!old) c.retry = null;
+	m.past.push({ t, sent: m.sent, again: m.again });
 
 	Object.assign(c, { node: n.id, radio: r ? r.key : n.id + '/' + d.name, ssid: r && r.ssid, band: r && r.band, std: m.std || c.std, since: m.since, idle: m.idle, linkDown: m.linkDown, linkUp: m.linkUp, total: m.rx + m.tx, seenAt: t });
 	st.set(k + 'w', c.radio, t);
@@ -71,6 +75,14 @@ function heard(n, d, m, t, dt) {
 	st.set(k + 'u', up, t);
 	st.set(k + 'x', c.retry == null ? null : c.retry, t);
 }
+
+// how much of the last minute the channel was in use
+const airtime = (d, s, t) => {
+	const l = d.survey = (d.survey || []).filter((x) => t - x.t < MINUTE && s.active_time >= x.active_time), o = l[0];
+
+	l.push({ t, active_time: s.active_time, busy_time: s.busy_time });
+	return o && s.active_time > o.active_time ? clamp((s.busy_time - o.busy_time) / (s.active_time - o.active_time) * 100, 0, 100) : null;
+};
 
 const generation = (a, b) => a.eht || b.eht ? 7 : a.he || b.he ? 6 : a.vht || b.vht ? 5 : 4;
 
@@ -137,7 +149,7 @@ WH.module({
 
 				const u = x[1].airtime && x[1].airtime.utilization, r = n.radios[d.name];
 
-				if (r && u) st.set('r/' + r.key, u / 255 * 100, t);
+				if (r && u) st.set('r/' + r.key, d.busy = d.busy == null ? u / 2.55 : d.busy * 0.8 + u / 2.55 * 0.2, t);
 				Object.keys(x[0].clients || {}).forEach((mac) => {
 					const m = x[0].clients[mac], b = m.bytes || {};
 
@@ -160,8 +172,9 @@ WH.module({
 			const r = n.radios[d.name], s = (x[1].results || []).find((q) => q.mhz === d.info.frequency && q.active_time > 0);
 
 			if (r && s) {
-				if (d.survey && s.active_time > d.survey.active_time) st.set('r/' + r.key, clamp((s.busy_time - d.survey.busy_time) / (s.active_time - d.survey.active_time) * 100, 0, 100), t);
-				d.survey = s;
+				const busy = airtime(d, s, t);
+
+				if (busy != null) st.set('r/' + r.key, busy, t);
 				r.noise = s.noise ? s8(s.noise) : r.noise;
 			}
 
@@ -214,11 +227,12 @@ WH.quality = (c, i) => {
 	const busy = st.at('r/' + w, i), again = st.at(`c/${c.id}/x`, i), p = [{ id: 's', v: clamp(line(s, [[-55, 100], [-67, 82], [-72, 62], [-80, 28], [-90, 0]]), 0, 100), why: _('Signal schwach') }];
 
 	if (busy != null) p.push({ id: 'b', v: busy <= 45 ? 100 : clamp(100 - (busy - 45) * 1.5, 0, 100), why: _('Kanal voll') });
-	if (again != null) p.push({ id: 'x', v: clamp(104 - again * 2, 0, 100), why: _('viele Wiederholungen') });
+	// every fifth packet twice is normal, Wi-Fi picks its speed that way
+	if (again != null) p.push({ id: 'x', v: clamp(100 - Math.max(0, again - 20) * 1.9, 0, 100), why: _('viele Wiederholungen') });
 
 	const low = p.reduce((a, b) => b.v < a.v ? b : a), v = Math.round(low.v * 0.7 + p.reduce((a, b) => a + b.v, 0) / p.length * 0.3);
 
-	return { v, parts: p, why: v >= 75 ? _('Verbindung in Ordnung') : low.why };
+	return { v, id: low.id, parts: p, why: v >= 75 ? _('Verbindung in Ordnung') : low.why };
 };
 
 WH.nodeQuality = (id, i) => {
@@ -247,6 +261,9 @@ WH.roams = (c) => {
 	return (c.roamList = r);
 };
 
+// one radio can carry several networks: every channel of a device only once
+const channelsOf = (n) => Object.keys(n.radios).map((k) => n.radios[k]).filter((r, i, l) => l.findIndex((x) => x.band === r.band && x.ch === r.ch) === i);
+
 WH.radio = (key) => { const k = key.indexOf('/'), n = WH.node(key.slice(0, k)); return (n && n.radios[key.slice(k + 1)]) || null; };
 WH.radioText = (key) => { const r = WH.radio(key), n = WH.nodeName(key.slice(0, key.indexOf('/'))); return r ? `${n}, ${WH.bandName(r.band)}` : n; };
 
@@ -254,7 +271,11 @@ const late = (r) => r.s0 <= -73, sameNode = (r) => r.from.split('/')[0] === r.to
 
 // ------------------------------------------------------------------ devices
 
-WH.clientName = (c) => WH.labelOf(c.id).name || c.hint || (parseInt(c.id.slice(0, 2), 16) & 2 ? _('Gerät mit privater Adresse') : _('Gerät')) + ' ' + c.mac.slice(-5);
+WH.clientName = (c) => {
+	const l = WH.labelOf(c.id), x = WH.identify ? WH.identify(c) : {}, hint = WH.dull && WH.dull(c.hint) ? null : c.hint;
+
+	return l.name || hint || x.name || (x.vendor || (parseInt(c.id.slice(0, 2), 16) & 2 ? _('Gerät mit privater Adresse') : _('Gerät'))) + ' ' + c.mac.slice(-5);
+};
 WH.clientIcon = (c) => WH.labelOf(c.id).icon || (WH.guessIcon && WH.guessIcon(c)) || 'devices_other';
 
 const flow = (c, i) => (st.at(`c/${c.id}/d`, i) || 0) + (st.at(`c/${c.id}/u`, i) || 0);
@@ -269,15 +290,42 @@ WH.clientRow = (c, i) => {
 	});
 };
 
+// One row of filters. Those with many values open a list to choose from.
+const V = WH.view;
+const places = (i) => WH.sortedNodes().map((n) => [n.id, n.label, WH.nodeIcon(n), WH.online(i).filter((c) => WH.whereNode(c, i) === n.id).length]).filter((x) => x[3]);
+const PICK = {
+	place: { title: () => _('Verbunden mit'), icon: 'wifi_tethering', list: places, get: () => (WH.node(V.filter) ? V.filter : null), set: (k) => { V.filter = k || 'all'; } },
+	tag: { title: () => _('Tag'), icon: 'sell', list: (i) => WH.allTags(WH.online(i)).map(([t, n]) => [t, WH.tagName(t), WH.tagIcon(t), n]), get: () => V.tag, set: (k) => { V.tag = k; } },
+	net: { title: () => _('Netz'), icon: 'lan', list: (i) => (WH.nets && WH.nets().length > 1 ? WH.nets() : []).map((x) => [x.id, WH.netText(x), 'lan', WH.online(i).filter((c) => WH.netOf(c, i) === x).length]), get: () => V.net, set: (k) => { V.net = k; } }
+};
+
+const picker = (k, i) => {
+	const p = PICK[k], l = p.list(i), now = p.get(), on = l.find((x) => x[0] === now);
+
+	if (now && !on) p.set(null);
+	return l.length < 2 ? '' : h`<button class="chip tap" data-do="open|pick|${k}" aria-haspopup="dialog" aria-pressed="${String(!!on)}">${WH.icon(on ? 'check' : p.icon)}${on ? on[1] : p.title()}${WH.icon('arrow_drop_down')}</button>`;
+};
+
+WH.sheets.pick = (k) => {
+	const p = PICK[k], i = WH.i();
+
+	return p && {
+		title: p.title(),
+		parts: [{ key: 'list', html: WH.list([['', _('Alle'), 'devices_other', WH.online(i).length], ...p.list(i)].map(([id, t, icon, n]) => { const on = (p.get() || '') === id; return WH.row({ icon: on ? 'check' : icon, tone: on ? 'good' : 'primary', title: t, end: n, act: `pick|${k}|${id}` }); })) }]
+	};
+};
+WH.does.pick = (k, id) => { PICK[k].set(id || null); WH.close(); WH.render(); };
+WH.does.showtag = (t) => { V.tag = t; V.net = null; V.filter = 'all'; WH.does.go('devices'); };
+
 WH.card({
 	page: 'devices', id: 'search', order: 1, wide: true,
 	when: () => net.clients.size > 0,
 	html: () => {
-		const aps = WH.sortedNodes().filter((n) => WH.isAp(n) || net.clients.size && WH.online(WH.i()).some((c) => WH.whereNode(c, WH.i()) === n.id)), i = WH.i();
+		const i = WH.i(), on = (k) => V.filter === k && (k !== 'all' || !(V.tag || V.net)), chip = (k, t) => h`<button class="chip tap" data-do="filter|${k}" aria-pressed="${String(on(k))}">${on(k) ? WH.icon('check') : ''}${t}</button>`;
 
-		return h`<label class="search">${WH.icon('search')}<input type="search" data-input="q" value="${WH.view.q}" placeholder="${_('Name, IP- oder MAC-Adresse')}" aria-label="${_('Geräte suchen')}"></label>
-			${WH.chips([['all', _('Alle')], ['odd', _('Auffällig')], ...aps.map((n) => [n.id, n.label]), ...(WH.online(i).some((c) => WH.wired(c, i)) ? [['wire', _('Kabel')]] : []), ['off', _('Offline')]], WH.view.filter, 'filter')}
-			${WH.segments([['score', _('Schwächste')], ['flow', _('Aktivste')], ['name', _('Name')]], WH.view.sort, 'sort')}`;
+		return h`<label class="search">${WH.icon('search')}<input type="search" data-input="q" value="${V.q}" placeholder="${_('Name, IP- oder MAC-Adresse')}" aria-label="${_('Geräte suchen')}"></label>
+			<div class="chips" role="group">${chip('all', _('Alle'))}${chip('odd', _('Auffällig'))}${picker('tag', i)}${picker('net', i)}${picker('place', i)}${WH.online(i).some((c) => WH.wired(c, i)) ? chip('wire', _('Kabel')) : ''}${chip('off', _('Offline'))}</div>
+			${WH.segments([['score', _('Schwächste')], ['flow', _('Aktivste')], ['name', _('Name')]], V.sort, 'sort')}`;
 	}
 });
 
@@ -287,8 +335,8 @@ WH.card({
 	page: 'devices', id: 'list', order: 2, wide: true,
 	when: () => net.clients.size > 0,
 	html: () => {
-		const V = WH.view, i = WH.i(), q = V.q.trim().toLowerCase(), all = Array.from(net.clients.values()).map((c) => ({ c, q: WH.quality(c, i), w: WH.whereNode(c, i), name: WH.clientName(c) }));
-		const l = all.filter((x) => (!q || [x.name, x.c.hint, x.c.ip, x.c.mac, x.c.ssid].join(' ').toLowerCase().includes(q)) && (V.filter === 'all' ? x.w != null || q : V.filter === 'off' ? x.w == null : V.filter === 'odd' ? x.q && x.q.v < 75 : V.filter === 'wire' ? WH.wired(x.c, i) : x.w === V.filter));
+		const i = WH.i(), q = V.q.trim().toLowerCase(), all = Array.from(net.clients.values()).map((c) => ({ c, q: WH.quality(c, i), w: WH.whereNode(c, i), name: WH.clientName(c) }));
+		const l = all.filter((x) => (!q || [x.name, x.c.hint, x.c.ip, x.c.mac, x.c.ssid].join(' ').toLowerCase().includes(q)) && (V.filter === 'all' ? x.w != null || q : V.filter === 'off' ? x.w == null : V.filter === 'odd' ? x.q && x.q.v < 75 : V.filter === 'wire' ? WH.wired(x.c, i) : x.w === V.filter) && (!V.tag || WH.tagsOf(x.c).includes(V.tag)) && (!V.net || WH.netOf(x.c, i) === WH.netById(V.net)));
 
 		l.sort((a, b) => (b.w ? 1 : 0) - (a.w ? 1 : 0) || (V.sort === 'name' ? 0 : V.sort === 'flow' ? flow(b.c, i) - flow(a.c, i) : (a.q ? a.q.v : 101) - (b.q ? b.q.v : 101)) || a.name.localeCompare(b.name));
 		return h`${WH.head(l.length === 1 ? _('1 Gerät') : _('{n} Geräte', { n: l.length }))}${WH.list(l.slice(0, 200).map((x) => WH.clientRow(x.c, i)), _('Kein Gerät passt zu dieser Auswahl.'))}`;
@@ -303,10 +351,10 @@ WH.card({
 	page: 'home', id: 'hero-wifi', order: 10, wide: true,
 	when: () => !WH.wan && net.store.get('a/d'),
 	html: () => {
-		const i = WH.i(), on = WH.online(i), q = on.map((c) => WH.quality(c, i)).filter(Boolean), aps = WH.sortedNodes().filter(WH.isAp).length;
+		const i = WH.i(), on = WH.online(i).filter((c) => !WH.wired(c, i)), q = on.map((c) => WH.quality(c, i)).filter(Boolean), aps = WH.sortedNodes().filter(WH.isAp).length;
 
 		return h`<div class="hero"><h1>${on.length === 1 ? _('1 Gerät im WLAN') : _('{n} Geräte im WLAN', { n: on.length })}</h1><p>${WH.isLive() ? _('Gerade eben') : WH.when(WH.view.t)}, ${aps === 1 ? _('1 Access Point') : _('{n} Access Points', { n: aps })}</p>
-			<div class="figures"><div><b>${WH.rate(st.at('a/d', i))}</b><span>${_('zu den Geräten')}</span></div><div><b>${WH.rate(st.at('a/u', i))}</b><span>${_('von den Geräten')}</span></div><div><b>${q.length ? WH.pct(Math.round(q.reduce((a, x) => a + x.v, 0) / q.length)) : '–'}</b><span>${_('Erlebnis')}</span></div><div><b>${num(q.filter((x) => x.v < 75).length)}</b><span>${_('Auffällig')}</span></div></div>${throughput('home-wifi')}</div>`;
+			<div class="figures"><div><b>${WH.rate(WH.recent('a/d', i))}</b><span>${_('zu den Geräten')}</span></div><div><b>${WH.rate(WH.recent('a/u', i))}</b><span>${_('von den Geräten')}</span></div><div><b>${q.length ? WH.pct(Math.round(q.reduce((a, x) => a + x.v, 0) / q.length)) : '–'}</b><span>${_('Erlebnis')}</span></div><div><b>${num(q.filter((x) => x.v < 75).length)}</b><span>${_('Auffällig')}</span></div></div>${throughput('home-wifi')}</div>`;
 	}
 });
 
@@ -356,26 +404,51 @@ const nearest = (c, i) => {
 	return all.length ? { key: all[0], s: c.hear[all[0]] } : null;
 };
 
+// the mean of the last minutes, so that a single download is no alarm
+const lately = (key, i, ms) => {
+	const a = st.get(key) || [], from = st.T[i] - ms;
+	let sum = 0, n = 0;
+
+	for (let k = i; k >= 0 && st.T[k] >= from; k--) if (a[k] != null) { sum += a[k]; n++; }
+	return n ? sum / n : null;
+};
+
 WH.rules.push((i) => {
-	const r = WH.online(i).map((c) => ({ c, q: WH.quality(c, i) })).filter((x) => x.q && x.q.v < 50).sort((a, b) => a.q.v - b.q.v).slice(0, 4).map(({ c, q }) => {
+	// a full channel is a matter of the access point, not of each device
+	const r = WH.online(i).map((c) => ({ c, q: WH.quality(c, i) })).filter((x) => x.q && x.q.v < 50 && x.q.id !== 'b').sort((a, b) => a.q.v - b.q.v).slice(0, 4).map(({ c, q }) => {
 		const s = st.at(`c/${c.id}/s`, i), n = WH.isLive() && nearest(c, i);
 
 		return { tone: 'bad', icon: WH.clientIcon(c), title: `${WH.clientName(c)}: ${q.why}`, text: `${WH.nodeName(WH.whereNode(c, i))}, ${WH.dbm(s)}` + (n && n.s - s >= 8 ? '. ' + _('{ap} hört es besser', { ap: WH.nodeName(n.key.split('/')[0]) }) : ''), act: 'open|client|' + c.id };
 	});
-	const used = {};
+	const used = {}, all = Array.from(net.nodes.values()).flatMap((n) => Object.keys(n.radios).map((k) => n.radios[k]));
 
-	for (const n of net.nodes.values()) for (const k of Object.keys(n.radios)) {
-		const x = n.radios[k], busy = st.at('r/' + x.key, i), act = 'open|node|' + n.id;
+	for (const n of net.nodes.values()) {
+		const done = new Set(), act = 'open|node|' + n.id;
 
-		if (x.band === 2 && x.width >= 40) r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{name}: 40 MHz im 2,4-GHz-Band', { name: n.label }), text: _('20 MHz stört Nachbarn weniger und ist meist stabiler'), act });
-		if (busy > 75) r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{name}: Kanal {ch} ist voll', { name: n.label, ch: x.ch }), text: _('{p} der Funkzeit belegt', { p: WH.pct(busy) }), act });
-		if (x.open) r.push({ tone: 'bad', icon: 'lock', title: _('{name}: WLAN ohne Passwort', { name: n.label }), text: x.ssid || '', act });
+		for (const k of Object.keys(n.radios)) {
+			const x = n.radios[k];
 
-		const id = x.band + '/' + x.ch, twin = used[id];
+			if (x.open) r.push({ tone: 'bad', icon: 'lock', title: _('{name}: WLAN ohne Passwort', { name: n.label }), text: x.ssid || '', act });
+			// several networks on one radio share the channel
+			if (done.has(x.band + '/' + x.ch)) continue;
+			done.add(x.band + '/' + x.ch);
 
-		// a repeater has to share the channel with its uplink
-		if (twin && twin !== n && !n.uplink && !twin.uplink) r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{a} und {b} teilen sich Kanal {ch}', { a: twin.label, b: n.label, ch: x.ch }), text: _('Verschiedene Kanäle geben beiden mehr Funkzeit'), act: 'go|wifi' });
-		used[id] = twin || n;
+			const busy = lately('r/' + x.key, i, 5 * MINUTE);
+
+			if (x.band === 2 && x.width >= 40) r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{name}: 40 MHz im 2,4-GHz-Band', { name: n.label }), text: _('20 MHz stört Nachbarn weniger und ist meist stabiler'), act });
+			if (busy > 70) {
+				const c = WH.online(i).filter((o) => { const w = WH.where(o, i), z = w && !w.includes('/#') && WH.radio(w); return z && z.band === x.band && w.startsWith(n.id + '/'); }).length;
+				const free = x.band === 2 ? [1, 6, 11].filter((ch) => !all.some((o) => o.band === 2 && Math.abs(o.ch - ch) < 4)) : [];
+
+				r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{name}: Kanal {ch} ist voll', { name: n.label, ch: x.ch }), text: [_('{p} der Funkzeit belegt', { p: WH.pct(busy) }), c > 1 ? _('das bremst {n} Geräte', { n: c }) : ''].filter(Boolean).join(', ') + (free.length ? '. ' + _('Kanal {ch} nutzt keiner deiner Access Points', { ch: free[0] }) : ''), act });
+			}
+
+			const id = x.band + '/' + x.ch, twin = used[id];
+
+			// a repeater has to share the channel with its uplink
+			if (twin && twin !== n && !n.uplink && !twin.uplink) r.push({ tone: 'warn', icon: 'wifi_channel', title: _('{a} und {b} teilen sich Kanal {ch}', { a: twin.label, b: n.label, ch: x.ch }), text: _('Verschiedene Kanäle geben beiden mehr Funkzeit'), act: 'go|wifi' });
+			used[id] = twin || n;
+		}
 	}
 	return r;
 });
@@ -426,7 +499,7 @@ WH.clientPart({
 		if (c.std) l.push({ tone: 'good', title: _('Gerät'), text: _('WLAN {n}', { n: c.std }) + (WH.isLive() && c.linkDown ? ', ' + _('Funkrate {r}', { r: WH.rate(c.linkDown / 1000) }) : '') });
 		if (s != null) l.push({ tone: signalTone(s), title: _('Signal'), text: `${signalWord(s)}, ${WH.dbm(s)}`, bar: bar('s') });
 		if (busy != null) l.push({ tone: busy < 55 ? 'good' : busy < 75 ? 'warn' : 'bad', title: _('Kanal'), text: _('{p} der Funkzeit belegt', { p: WH.pct(busy) }), bar: bar('b') });
-		if (again != null) l.push({ tone: again < 20 ? 'good' : again < 35 ? 'warn' : 'bad', title: _('Wiederholungen'), text: _('{p} der Pakete mussten neu gesendet werden', { p: WH.pct(again) }), bar: bar('x') });
+		if (again != null) l.push({ tone: again < 32 ? 'good' : again < 46 ? 'warn' : 'bad', title: _('Wiederholungen'), text: _('{p} der Pakete mussten neu gesendet werden', { p: WH.pct(again) }), bar: bar('x') });
 		if (load != null) l.push({ tone: load < 70 ? 'good' : load < 90 ? 'warn' : 'bad', title: n.label, text: _('Last {p}', { p: WH.pct(load) }) });
 		if (WH.wanCheck) { const x = WH.wanCheck(i); if (x) l.push(x); }
 
@@ -483,14 +556,14 @@ WH.clientPart({
 	html: (c, i) => !WH.where(c, i) || WH.wired(c, i) || !WH.isLive() ? null : h`<h3>${_('Rundgang')}</h3><div class="panel"><p>${_('Geh mit dem Gerät durch die Wohnung und halte den Empfang je Raum fest. Gemessen wird am Access Point.')}</p><div class="btns">${WH.button(_('Rundgang starten'), { act: 'open|walk|' + c.id, icon: 'directions_walk' })}</div></div>`
 });
 
-const ICONS = ['mobile', 'tablet_mac', 'laptop_mac', 'desktop_windows', 'tv', 'speaker', 'videocam', 'print', 'deployed_code', 'stadia_controller', 'watch', 'power', 'lightbulb', 'thermostat', 'local_laundry_service', 'kitchen', 'vacuum', 'solar_power', 'yard', 'pets', 'toys', 'dns', 'memory', 'devices_other'];
-const iconName = (k) => ({ mobile: _('Handy'), tablet_mac: _('Tablet'), laptop_mac: _('Laptop'), desktop_windows: _('Computer'), tv: _('Fernseher'), speaker: _('Lautsprecher'), videocam: _('Kamera'), print: _('Drucker'), deployed_code: _('3D-Drucker'), stadia_controller: _('Spielkonsole'), watch: _('Uhr'), power: _('Steckdose'), lightbulb: _('Licht'), thermostat: _('Heizung'), local_laundry_service: _('Waschen und Trocknen'), kitchen: _('Küchengerät'), vacuum: _('Saugroboter'), solar_power: _('Solaranlage'), yard: _('Garten'), pets: _('Haustier'), toys: _('Spielzeug'), dns: _('Server'), memory: _('Smart Home'), devices_other: _('Sonstiges') })[k];
+const ICONS = ['mobile', 'tablet_mac', 'laptop_mac', 'desktop_windows', 'tv', 'cast', 'speaker', 'videocam', 'print', 'deployed_code', 'stadia_controller', 'watch', 'power', 'lightbulb', 'thermostat', 'local_laundry_service', 'kitchen', 'vacuum', 'solar_power', 'ev_station', 'directions_car', 'mode_fan', 'yard', 'pets', 'toys', 'dns', 'memory', 'call', 'router', 'devices_other'];
+const iconName = (k) => ({ mobile: _('Handy'), tablet_mac: _('Tablet'), laptop_mac: _('Laptop'), desktop_windows: _('Computer'), tv: _('Fernseher'), cast: _('Streaming-Gerät'), speaker: _('Lautsprecher'), videocam: _('Kamera'), print: _('Drucker'), deployed_code: _('3D-Drucker'), stadia_controller: _('Spielkonsole'), watch: _('Uhr'), power: _('Steckdose'), lightbulb: _('Licht'), thermostat: _('Heizung'), local_laundry_service: _('Waschen und Trocknen'), kitchen: _('Küchengerät'), vacuum: _('Saugroboter'), solar_power: _('Solaranlage'), ev_station: _('Wallbox'), directions_car: _('Auto'), mode_fan: _('Klima und Lüftung'), sensors: _('Sensor'), hub: _('Bridge'), call: _('Telefon'), router: _('Router'), yard: _('Garten'), pets: _('Haustier'), toys: _('Spielzeug'), dns: _('Server'), memory: _('Smart Home'), devices_other: _('Sonstiges') })[k];
 
 WH.clientPart({
 	id: 'about', order: 9,
-	html: (c) => h`<h3>${_('Steckbrief')}</h3>${WH.facts([[_('MAC-Adresse'), c.mac], [_('IP-Adresse'), c.ip || _('unbekannt')], c.std && [_('Standard'), _('WLAN {n}', { n: c.std })], c.total && [_('Übertragen'), WH.volume(c.total)]])}
+	html: (c) => { const x = WH.identify(c), z = WH.netOf && WH.netOf(c, WH.i()); return h`<h3>${_('Steckbrief')}</h3>${WH.facts([x.icon && [_('Art'), iconName(x.icon)], x.vendor && [_('Hersteller'), x.vendor + (x.chip ? ` (${_('Chip von {name}', { name: x.chip })})` : '')], x.model && [_('Modell'), x.model], x.by && [_('Erkannt'), WH.howKnown(c)], z && [_('Netz'), WH.netText(z)], [_('MAC-Adresse'), c.mac], [_('IP-Adresse'), c.ip || _('unbekannt')], c.std && [_('Standard'), _('WLAN {n}', { n: c.std })], c.total && [_('Übertragen'), WH.volume(c.total)]])}
 		<label class="field">${_('Eigener Name')}<input data-change="clientName" data-id="${c.id}" value="${WH.labelOf(c.id).name || ''}" placeholder="${WH.clientName(c)}" maxlength="40"></label>
-		<label class="field">${_('Symbol')}<select data-change="clientIcon" data-id="${c.id}"><option value="">${_('automatisch')}</option>${ICONS.map((k) => h`<option value="${k}"${raw(WH.labelOf(c.id).icon === k ? ' selected' : '')}>${iconName(k)}</option>`)}</select></label>`
+		<label class="field">${_('Symbol')}<select data-change="clientIcon" data-id="${c.id}"><option value="">${_('automatisch')}</option>${ICONS.map((k) => h`<option value="${k}"${raw(WH.labelOf(c.id).icon === k ? ' selected' : '')}>${iconName(k)}</option>`)}</select></label>`; }
 });
 
 WH.inputs.clientName = (v, el) => WH.setLabel(el.dataset.id, v.trim(), WH.labelOf(el.dataset.id).icon || '');
@@ -564,11 +637,11 @@ WH.card({
 	html: () => {
 		const t1 = net.readyAt, hour = Math.floor(t1 / 3600e3) * 3600e3, rows = [];
 
-		for (const n of aps()) for (const k of Object.keys(n.radios)) {
-			const a = st.get('r/' + n.radios[k].key);
+		for (const n of aps()) for (const r of channelsOf(n)) {
+			const a = st.get('r/' + r.key);
 
 			if (!a || !a.some((x) => x != null)) continue;
-			rows.push(h`<span title="${n.label}">${n.label} ${n.radios[k].band === 2 ? (WH.code === 'de' ? '2,4' : '2.4') : n.radios[k].band}</span>${Array.from({ length: 24 }, (x, j) => {
+			rows.push(h`<span title="${n.label}">${n.label} ${r.band === 2 ? (WH.code === 'de' ? '2,4' : '2.4') : r.band}</span>${Array.from({ length: 24 }, (x, j) => {
 				const from = hour - (23 - j) * 3600e3, i0 = st.index(from - 1) + 1, i1 = st.index(from + 3600e3);
 				let sum = 0, c = 0;
 
@@ -599,12 +672,20 @@ WH.card({
 WH.nodePart({
 	id: 'radios', order: 20,
 	html(n, i) {
-		const l = Object.keys(n.radios).map((k) => n.radios[k]);
+		const groups = [];
 
-		if (!l.length) return null;
+		// several networks (SSIDs) on one radio share channel and airtime
+		Object.keys(n.radios).forEach((k) => { const r = n.radios[k], g = groups.find((x) => x[0].band === r.band && x[0].ch === r.ch); if (g) g.push(r); else groups.push([r]); });
+		if (!groups.length) return null;
+
 		const enough = (k) => { const a = st.get(k); let m = 0; for (let j = a ? a.length - 1 : -1; j >= 0 && m < 3; j--) if (a[j] != null) m++; return m > 2; };
+		const netOf = (r) => { const s = n.nw && n.nw.ssids && n.nw.ssids[r.name]; return s ? n.nw.at[s.net] : null; }, on = (r) => WH.online(i).filter((c) => WH.where(c, i) === r.key).length;
 
-		return h`<div class="stack">${l.map((r) => h`<div><h3>${WH.bandName(r.band)}${l.filter((x) => x.band === r.band).length > 1 ? ', ' + r.ssid : ''}</h3>${WH.facts([[_('Kanal'), r.ch], r.width && [_('Breite'), `${r.width} MHz${r.mode ? ` (${r.mode})` : ''}`], r.power != null && [_('Sendeleistung'), num(r.power) + ' dBm'], r.noise && [_('Rauschen'), WH.dbm(r.noise)], ['SSID', r.ssid || '–']])}${enough('r/' + r.key) ? h`<div class="panel" style="margin-top:8px">${WH.chart('r-' + r.key, { h: 110, min: 0, max: 100, ticks: [0, 50, 100], unit: '%', label: _('Belegte Funkzeit'), series: [{ name: _('belegt'), key: 'r/' + r.key, color: raw(WH.color(n.id)), fill: true }] })}<div class="legend"><span>${_('Belegte Funkzeit in Prozent')}</span></div></div>` : ''}</div>`)}</div>`;
+		return h`<div class="stack">${groups.map((g) => {
+			const r = g[0], many = g.length > 1 || (WH.nets && WH.nets().length > 1);
+
+			return h`<div><h3>${WH.bandName(r.band)}</h3>${WH.facts([[_('Kanal'), r.ch], r.width && [_('Breite'), `${r.width} MHz${r.mode ? ` (${r.mode})` : ''}`], r.power != null && [_('Sendeleistung'), num(r.power) + ' dBm'], r.noise && [_('Rauschen'), WH.dbm(r.noise)], !many && ['SSID', r.ssid || '–']])}${many ? h`<div style="margin-top:8px">${WH.list(g.map((x) => { const z = netOf(x), c = on(x); return WH.row({ icon: 'wifi', tone: 'primary', title: x.ssid || '–', sub: z ? WH.netText(z) : null, end: c === 1 ? _('1 Gerät') : _('{n} Geräte', { n: c }), more: !!z, act: z && 'open|network|' + z.id }); }))}</div>` : ''}${enough('r/' + r.key) ? h`<div class="panel" style="margin-top:8px">${WH.chart('r-' + r.key, { h: 110, min: 0, max: 100, ticks: [0, 50, 100], unit: '%', label: _('Belegte Funkzeit'), series: [{ name: _('belegt'), key: 'r/' + r.key, color: raw(WH.color(n.id)), fill: true }] })}<div class="legend"><span>${_('Belegte Funkzeit in Prozent')}</span></div></div>` : ''}</div>`;
+		})}</div>`;
 	}
 });
 

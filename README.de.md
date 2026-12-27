@@ -4,6 +4,13 @@ Wrthog zeigt dein ganzes OpenWrt-Netz auf einer Oberfläche: Geräte, Access
 Points, Roaming, Kanäle, Internetleitungen und Verkehr. Es läuft auf den
 Geräten selbst, ohne Controller und ohne Cloud.
 
+**[Mit einem Beispielnetz ausprobieren](https://nikeone4.github.io/Wrthog/)**,
+ganz ohne Installation.
+
+Wrthog erkennt Hersteller und Art der Geräte, vergibt passende Tags und nimmt
+deine eigenen dazu. Es zeigt, welches WLAN in welches Netz und VLAN führt, und
+warnt, wenn ein VLAN unterwegs endet.
+
 Der Name spricht sich wie „Warthog“, also Warzenschwein. Nur mit WRT drin.
 
 ## Installieren
@@ -21,6 +28,11 @@ Das Skript sieht sich das Gerät an, sagt, was es tun wird, und fragt vor jeder
 dasselbe Passwort, dann verbindest du sie mit einem Fingertipp.
 
 Wieder entfernen: `sh /www/wrthog/install.sh remove de`
+
+## Aktualisieren
+
+Dieselbe Zeile noch einmal ausführen. Namen, Tags und Passwort bleiben
+erhalten. Danach fragt Wrthog einmal neu nach dem Passwort.
 
 ## Gut zu wissen
 
