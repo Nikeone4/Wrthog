@@ -130,7 +130,7 @@ if (length(N.r)) {
 			survey: (a) => { let t = el() * 1000 + 5000, b = a.device == 'phy0-ap0' ? 0.63 : 0.14, f = N.r[a.device]?.[0]; return { results: [ { mhz: 2467, noise: 0, active_time: 0, busy_time: 0 }, { mhz: f, noise: 164, active_time: t, busy_time: int(t * b) } ] }; },
 			freqlist: (a) => ({ results: map(N.r[a.device][0] < 3000 ? [ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13 ] : [ 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112 ], c => ({ band: c < 15 ? 2 : 5, channel: c, mhz: c < 15 ? 2407 + c * 5 : 5000 + c * 5, restricted: c == 13, active: c == N.r[a.device][1] })) }),
 			txpowerlist: (a) => ({ results: [ { dbm: 0, mw: 1 }, { dbm: 10, mw: 10 }, { dbm: 14, mw: 25 }, { dbm: 17, mw: 50 }, { dbm: 20, mw: 100 } ] }),
-			scan: () => ({ results: [] })
+			scan: (a) => ({ results: map(N.r[a.device][0] < 3000 ? [ [ 'Nachbar', 'E8:DF:70:00:00:01', 6, -55 ], [ 'Nachbar <b>zwei</b>', 'E8:DF:70:00:00:02', 6, -61 ], [ null, 'E8:DF:70:00:00:03', 7, -70 ], [ 'Zuhause', uc(bssid('oben', 'phy0-ap0')), 1, -80 ], [ 'Weit weg', 'E8:DF:70:00:00:04', 11, -90 ] ] : [], x => ({ ...(x[0] ? { ssid: x[0] } : {}), bssid: x[1], mode: 'Master', band: 2, channel: x[2], mhz: 2407 + x[2] * 5, signal: x[3], quality: 40, quality_max: 70, ht_operation: { primary_channel: x[2], secondary_channel_offset: 'no secondary', channel_width: 20 }, encryption: { enabled: true } })) })
 		});
 	for (let d in keys(N.r)) {
 		let dev = d;

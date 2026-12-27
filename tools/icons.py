@@ -7,7 +7,8 @@ mobile tablet_mac laptop_mac desktop_windows tv speaker videocam print deployed_
 thermostat watch stadia_controller memory dns solar_power yard pets toys devices_other hub check priority_high error warning info sync
 visibility lock logout content_copy arrow_downward arrow_upward swap_vert speed schedule directions_walk radar add_circle chevron_right edit
 block restart_alt tune extension translate bolt history signal_cellular_alt key wifi_find cloud_off link shield vacuum settings_ethernet arrow_back
-wifi_channel network_check hourglass_empty sensors sell cast ev_station directions_car mode_fan call add arrow_drop_down'''.split()
+wifi_channel network_check hourglass_empty sensors sell cast ev_station directions_car mode_fan call add arrow_drop_down
+movie music_note forum group cloud system_update_alt language smart_toy campaign more_horiz visibility_off delete travel_explore science undo home_iot_device'''.split()
 fill='home account_tree devices wifi monitoring settings'.split()
 def path(f):
     t=f.read_text();p=re.findall(r'<path d="([^"]+)"',t);assert len(p)==1,f;return p[0]

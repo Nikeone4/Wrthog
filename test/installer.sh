@@ -46,6 +46,18 @@ echo "    -> altes Passwort gilt weiter: \$(login 'Geheim "x" 12')"
 echo "x" >> /src/local/wrthog/ui.js; run "veränderte Datei" "j\n" /tmp/wrthog.sh \$S de; state; cp /quelle/wrthog/ui.js /src/local/wrthog/ui.js
 rm /usr/lib/ucode/uloop.so; run "fehlendes Paket" "j\nn\nj\n" /tmp/wrthog.sh \$S de; state
 printf 'MemTotal: 60000 kB\nMemAvailable: 9000 kB\n' > /tmp/mem; mount --bind /tmp/mem /proc/meminfo; run "wenig Speicher" "j\nn\nj\n" /tmp/wrthog.sh \$S de; umount /proc/meminfo
+# a router: the question about the content analysis comes, no is the default
+cat > /tmp/wan.uc <<'Y'
+let u = require('ubus'), l = require('uloop'); l.init(); let c = u.connect();
+c.publish('network.interface.wan', { status: { args: { ubus_rpc_session: '' }, call: (r) => r.reply({ up: true }) } }); l.run();
+Y
+/usr/bin/ucode /tmp/wan.uc & uci set network.wan=interface; uci commit network; sleep .5; rm -f /usr/sbin/netifyd
+inhalt() { echo "    -> Inhaltsanalyse '\$(uci -q get wrthog.main.content)', Freigabe nach außen: \$(grep enable_sink /etc/netifyd.conf 2>/dev/null)"; }
+run "Router, Inhaltsanalyse nein" "j\nn\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
+echo 'enable_sink = yes' > /etc/netifyd.conf
+run "Router, Inhaltsanalyse ja" "j\nn\nj\nj\nj\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, bleibt an" "j\nn\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, wieder aus" "j\nn\nj\nj\nn\n" /tmp/wrthog.sh \$S de; inhalt
 run "entfernen" "j\n" /www/wrthog/install.sh remove de; state; ls /usr/share/rpcd/acl.d /etc/config /lib/upgrade/keep.d /etc/init.d /etc/rc.d | tr '\n' ' '
 kill \$(jobs -p) 2>/dev/null; pkill -P \$\$ 2>/dev/null; exit 0
 X

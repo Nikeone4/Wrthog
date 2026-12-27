@@ -11,7 +11,7 @@ class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(s,*a): pass
 srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),Q);threading.Thread(target=srv.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{srv.server_port}/wrthog/index.html?demo=voll'
-shots=[('light',"WH.does.go('home')",'home'),('light',"WH.does.go('net')",'net'),('dark',"WH.does.go('devices');WH.open('client',WH.idOf('fe:0a:11:22:33:44'))",'client'),('dark',"WH.does.go('wifi')",'wifi')]
+shots=[('light',"WH.does.go('home')",'home'),('light',"WH.does.go('net')",'net'),('light',"WH.open('advice',WH.advised()[0].id)",'advice'),('dark',"WH.close();WH.does.go('traffic');document.querySelector('[data-key=content]')?.scrollIntoView()",'content')]
 out=[]
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=['--no-sandbox'])

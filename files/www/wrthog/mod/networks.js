@@ -30,7 +30,10 @@ WH.module({
 	every: 12,
 
 	ask: (n) => [n.has('wrthog.networks') ? ['wrthog', 'networks'] : ['network.interface', 'dump']],
-	read(n, [r]) { if (!r.error) n.nw = r.nets ? r : plain(r); },
+	read(n, [r]) {
+		// until all devices have answered, the last assignment stays in use
+		if (!r.error) { const at = (n.nw && n.nw.at) || {}; n.nw = r.nets ? r : plain(r); n.nw.at = at; }
+	},
 	settle() { collect(); }
 });
 

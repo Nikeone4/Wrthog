@@ -11,6 +11,12 @@ Wrthog erkennt Hersteller und Art der Geräte, vergibt passende Tags und nimmt
 deine eigenen dazu. Es zeigt, welches WLAN in welches Netz und VLAN führt, und
 warnt, wenn ein VLAN unterwegs endet.
 
+Dazu kommen Empfehlungen, etwa für einen besseren Kanal. Wrthog begründet sie,
+füllt die Werte aus und misst danach, ob es geholfen hat. Auf Wunsch zeigt der
+Router auch, wofür das Internet genutzt wird: nach Art, Dienst und Gerät. Diese
+Inhaltsanalyse ist aus, bis du sie bei der Installation einschaltest. Sie sieht
+Dienste, aber keine Inhalte. Sag allen Bescheid, die dein Netz nutzen.
+
 Der Name spricht sich wie „Warthog“, also Warzenschwein. Nur mit WRT drin.
 
 ## Installieren

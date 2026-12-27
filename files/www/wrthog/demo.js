@@ -171,6 +171,27 @@ function advance() {
 	for (const d of aps) for (const r of Object.keys(d.radios)) { const s = survey[d.key + r] = survey[d.key + r] || { a: 1e6, b: 2e5 }; s.a += dt * 1000; s.b += dt * 10 * busyOf(d, r, t / MIN); }
 }
 
+// networks of made-up neighbours: name, channel, signal, width
+const NEIGHBOURS = [['Haus-Nr-7', 11, -61, 20], ['WLAN-Dachgeschoss', 11, -70, 20], ['Gartenzwerg', 6, -79, 20], ['Drei-Musketiere', 1, -88, 20], ['Bitte-nicht-stoeren', 9, -74, 20], ['Haus-Nr-7', 44, -78, 80], ['Turmzimmer', 108, -83, 80]];
+
+// who uses which service: name, kind, gigabyte a day, part sent, from, to
+const SERVICES = {
+	[P[0].mac]: [['Instagram', 'social', 3.1, 0.06, 16, 23], ['WhatsApp', 'chat', 0.7, 0.45, 7, 23], ['Spotify', 'music', 0.6, 0.02, 7, 20], ['iCloud', 'cloud', 1.9, 0.85, 0, 5], ['*', 'other', 0.5, 0.1, 6, 23]],
+	[P[1].mac]: [['YouTube', 'video', 4.2, 0.02, 18, 23], ['WhatsApp', 'chat', 0.4, 0.4, 7, 23], ['ChatGPT', 'ai', 0.1, 0.2, 8, 18], ['Google Play', 'updates', 1.1, 0.01, 2, 4]]
+};
+
+if (P[2]) SERVICES[P[2].mac] = [['TikTok', 'social', 4.6, 0.04, 14, 21], ['Snapchat', 'social', 0.8, 0.4, 14, 20], ['YouTube', 'video', 2.4, 0.02, 14, 20]];
+if (P[3]) SERVICES[P[3].mac] = [['Netflix', 'video', 5.4, 0.01, 17, 20], ['ARD', 'video', 1.2, 0.01, 17, 19]];
+if (P[4]) SERVICES[P[4].mac] = [['Teams', 'chat', 5.8, 0.42, 7, 17], ['Microsoft 365', 'cloud', 2.2, 0.5, 7, 17], ['GitHub', 'cloud', 1.4, 0.1, 8, 17], ['Claude', 'ai', 0.2, 0.2, 8, 17], ['*', 'other', 1.2, 0.2, 7, 17]];
+if (P[8]) SERVICES[P[8].mac] = [['Nintendo', 'games', 6.5, 0.02, 17, 20]];
+if (P[12]) SERVICES[P[12].mac] = [['Tuya', 'home', 14, 0.98, 0, 24]];
+SERVICES['04:5d:4b:00:00:03'] = [['Netflix', 'video', 14, 0.01, 19, 23], ['ZDF', 'video', 5, 0.01, 19, 22], ['Werbung und Messung', 'ads', 0.2, 0.3, 19, 23]];
+SERVICES['2c:f0:5d:00:00:02'] = [['Steam', 'games', 38, 0.01, 20, 22], ['Discord', 'chat', 0.9, 0.4, 18, 23], ['Windows-Updates', 'updates', 4.8, 0.01, 3, 5], ['Wikipedia', 'web', 0.3, 0.02, 15, 22]];
+SERVICES['00:11:32:00:00:01'] = [['Backblaze', 'cloud', 41, 0.99, 2, 4], ['Docker', 'cloud', 1.6, 0.01, 4, 5]];
+
+const without = [];
+let wiped = 0;
+
 // ------------------------------------------------------------ the answers
 
 const bssid = (d, r) => d.mac + WIFI[r][2], freq = (r) => r[0] === 2 ? 2407 + r[1] * 5 : 5000 + r[1] * 5;
@@ -185,13 +206,13 @@ function offers(d) {
 	if (d.col !== undefined) {
 		o.iwinfo = { devices: S, info: S, assoclist: S, survey: S, freqlist: S, txpowerlist: S };
 		Object.keys(d.radios).forEach((r) => { o['hostapd.' + r] = { get_clients: S, get_status: S, del_client: S }; });
-		if (K === 'voll') { o.uci = { set: S, delete: S, revert: S, apply: S, confirm: S }; o['network.wireless'] = { status: S }; o.system.reboot = S; }
+		if (K === 'voll') { o.uci = { set: S, delete: S, revert: S, apply: S, confirm: S }; o['network.wireless'] = { status: S }; o.system.reboot = S; o.iwinfo.scan = S; }
 	}
 	if (d.router || K !== 'voll') o['luci-rpc'] = { getHostHints: S, getDHCPLeases: S };
 	if (K === 'voll' && d.col !== undefined) o.usteer = { get_clients: S, remote_info: S, remote_hosts: S };
 	if (K === 'voll' && d.router) o.umdns = { browse: S, update: S };
 	if (K === 'aps') o.dawn = { get_network: S, get_hearing_map: S };
-	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, relay: S, label: S, scan: S, probe: S };
+	if (helper) o.wrthog = { info: S, nodes: S, history: S, links: S, networks: S, traffic: S, content: S, relay: S, label: S, scan: S, probe: S, forget: S };
 	return o;
 }
 
@@ -236,7 +257,7 @@ const A = {
 	'dawn.get_network': () => { const o = {}; for (const x of aps) for (const r of Object.keys(x.radios)) { const e = o[bssid(x, r).toUpperCase()] = { channel: x.radios[r][1], freq: freq(x.radios[r]), hostname: x.host, iface: r }; P.forEach((p) => { if (p.ap === x && (p.band === 2) === (r === 'phy0-ap0')) e[p.mac.toUpperCase()] = { signal: p.s }; }); } return { [named('Zuhause')]: o }; },
 	'dawn.get_hearing_map': () => { const o = {}; P.forEach((p) => { if (p.ap) { const e = o[p.mac.toUpperCase()] = {}; aps.forEach((x) => { e[bssid(x, p.band === 2 ? 'phy0-ap0' : 'phy1-ap0').toUpperCase()] = { signal: p.ap === x ? p.s : Math.round(hears(p, x.col, p.room, Date.now() / MIN)) }; }); } }); return { [named('Zuhause')]: o }; },
 	'luci-rpc.getHostHints': () => { const o = {}; P.forEach((p) => { o[p.mac.toUpperCase()] = { ipaddrs: [p.ip], name: p.name }; }); if (K !== 'solo') WIRED.forEach((w) => { o[w[1].toUpperCase()] = { ipaddrs: [w[4]], name: named(w[0]) }; }); devs.forEach((d) => { o[(d.mac + '01').toUpperCase()] = { ipaddrs: [d.addr], name: d.host }; }); return o; },
-	'wrthog.info': (d) => ({ api: 1, version: WH.version, id: d.id, time: Math.floor(Date.now() / 1000), step: 60, host: d.host, cpus: 4, router: !!d.router, caps: { nlbwmon: K === 'voll' && !!d.router }, labels: LABELS, addr: [d.addr] }),
+	'wrthog.info': (d) => ({ api: 1, version: WH.version, id: d.id, time: Math.floor(Date.now() / 1000), step: 60, host: d.host, cpus: 4, router: !!d.router, caps: { nlbwmon: K === 'voll' && !!d.router, netifyd: K === 'voll' && !!d.router, content: K === 'voll' && !!d.router }, labels: LABELS, addr: [d.addr] }),
 	'wrthog.nodes': () => {
 		const left = Math.max(0, Math.round((scanUntil - Date.now()) / 6000 * 254)), l = devs.filter((d) => d !== entry).map((d) => ({ addr: d.addr, ok: !d.silent, wrt: !d.foreign, id: d.silent ? null : d.id, version: d.silent ? null : WH.version, name: d.host, via: d.foreign || (d.router && K === 'voll') ? ['gateway'] : d.silent ? ['usteer'] : ['usteer', 'mdns'] }));
 
@@ -292,6 +313,32 @@ const A = {
 		add(WIRED[0][1], 164, { HTTPS: 0.7, 'TCP 22000': 0.28, DNS: 0.02 }, 0.82); add(WIRED[2][1], 312, { HTTPS: 0.86, QUIC: 0.1, 'UDP 27015': 0.04 }, 0.04); add(WIRED[3][1], 231, { QUIC: 0.4, HTTPS: 0.6 }, 0.01);
 		return { available: true, hosts: o };
 	},
+	'wrthog.content': (d, a) => {
+		if (!d.router || K !== 'voll') return { available: false, on: false };
+
+		const n = a.hours || 24, last = Math.floor(Date.now() / 3600e3), use = {}, by = {}, kinds = {};
+
+		for (let hour = last - n + 1; hour <= last; hour++) {
+			const at = new Date(hour * 3600e3).getHours(), b = by[hour] = {};
+
+			if (hour <= wiped) continue;
+			for (const [mac, l] of Object.entries(SERVICES)) {
+				if (without.includes(WH.idOf(mac))) continue;
+				l.forEach(([name, kind, gb, up, from, to], k) => {
+					if (from < to ? at < from || at >= to : at < from && at >= to) return;
+
+					const v = gb * 1e9 / ((to - from + 24) % 24 || 24) * (0.3 + 1.4 * rnd(hour, k + mac.charCodeAt(16) * 9 + mac.charCodeAt(13))), e = (use[mac] = use[mac] || {})[name] = (use[mac] || {})[name] || [0, 0];
+
+					e[0] += Math.round(v * (1 - up)); e[1] += Math.round(v * up);
+					b[name] = Math.round((b[name] || 0) + v);
+					kinds[name] = kind;
+				});
+			}
+		}
+		return { available: true, wanted: true, on: true, since: Math.floor(Date.now() / 1000) - 5e5, hours: n, mem: 27, brakes: 0, kinds, use, by, skip: without };
+	},
+	'wrthog.forget': (d, a) => { if (!a.mac) wiped = Math.floor(Date.now() / 3600e3); else { const id = WH.idOf(a.mac), i = without.indexOf(id); if (a.skip && i < 0) without.push(id); if (!a.skip && i >= 0) without.splice(i, 1); } return { ok: true }; },
+	'iwinfo.scan': (d, a) => ({ results: aps.filter((x) => x !== d).map((x) => ({ ssid: ssidOf(a.device), bssid: bssid(x, a.device).toUpperCase(), channel: x.radios[a.device][1], signal: -66 })).concat(NEIGHBOURS.filter((x) => (d.radios[a.device][0] === 2) === (x[1] < 15)).map(([ssid, channel, signal, width], k) => ({ ssid, bssid: 'E8:DF:70:00:0' + k + ':01', channel, signal: signal + d.col * 3, ht_operation: { channel_width: width } }))) }),
 	'wrthog.scan': () => { scanUntil = Date.now() + 6000; extra = true; return { scanning: 254 }; },
 	'wrthog.probe': () => ({ ok: true }),
 	'wrthog.label': (d, a) => { if (a.name || a.icon || a.tags) LABELS[a.key] = { name: a.name, icon: a.icon, tags: a.tags }; else delete LABELS[a.key]; return { labels: LABELS }; },

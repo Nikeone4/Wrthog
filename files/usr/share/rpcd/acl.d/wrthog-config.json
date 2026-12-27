@@ -4,7 +4,7 @@
 		"read": {
 			"ubus": {
 				"network.wireless": [ "status" ],
-				"iwinfo": [ "freqlist", "txpowerlist" ]
+				"iwinfo": [ "freqlist", "txpowerlist", "scan" ]
 			}
 		},
 		"write": {

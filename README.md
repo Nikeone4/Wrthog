@@ -13,7 +13,7 @@ and German. ([Kurzfassung auf Deutsch](README.de.md))
 > **Status:** early version. It runs on Zyxel WSM20 access points with OpenWrt
 > 25.12.6 and usteer. Everything else is tested against OpenWrt's own rpcd,
 > uhttpd, uci, ucode and umdns (23.05 to 25.12), with simulated answers of
-> DAWN, nlbwmon and lldpd. mwan3 and VLANs on real switches are untested.
+> DAWN, nlbwmon, lldpd and netifyd. mwan3 and VLANs on real switches are untested.
 > Reports are very welcome.
 
 ## What you see
@@ -28,6 +28,11 @@ and German. ([Kurzfassung auf Deutsch](README.de.md))
   untagged ports, and a warning when a VLAN ends on the way
 * **Access points:** load, ports, channels, airtime and what to improve
 * **Internet:** response time, loss, outages, several lines
+* **Recommendations:** the better channel, width or transmit power, with the
+  measurements behind it. One tap fills in the values, you confirm them, and
+  afterwards Wrthog compares the airtime before and after
+* **Content analysis (off by default):** what the internet is used for, by
+  kind, service and device, on the router
 
 Networks and VLANs are only shown so far. Channel, width and transmit power
 can be changed as well, if you allow it during the installation.
@@ -46,6 +51,7 @@ where it finds what it needs.
 | `usteer` or `DAWN` | how well every access point hears a client, access points without Wrthog |
 | `nlbwmon` | services per client |
 | `mwan3` | state of several internet lines |
+| `netifyd` and OpenWrt 24.10 or newer, on the router | content analysis, if you switch it on |
 | `umdns` | recognises televisions, speakers and printers better, finds devices |
 | `lldpd` | finds devices, shows which port leads where |
 | a router of another make | everything but the readings of the internet line |
@@ -75,7 +81,7 @@ Remove it again with `sh /www/wrthog/install.sh remove`.
                           └──── wrthogd ── relay ── /ubus of the other devices
 
 * `files/www/wrthog/` is the interface: plain JavaScript without a build
-  step or framework, about 175 kB compressed. The browser does the work.
+  step or framework, about 200 kB compressed. The browser does the work.
 * `files/usr/sbin/wrthogd` is an optional helper in ucode. It samples once a
   minute into RAM (never to flash), finds other devices and passes requests on
   to them. How much it remembers depends on the free memory.
@@ -90,6 +96,36 @@ LLDP, other Wrthog devices, addresses in `/etc/config/wrthog` and, on
 request, a search of the local network. A device has to answer
 `/wrthog/node.json` first. Then it shows up, and you connect it with one tap:
 Wrthog never sends your password to a device that you have not confirmed.
+
+### Recommendations
+
+A recommendation needs at least ten minutes of measurements. The best channel
+needs a look around: the radio listens to other channels for a moment, only
+when you tap on it, and only for logins that may change radio settings. Then
+every candidate gets a number for how much others cover it, weighted by how
+loud they are here. Your own access points count as well.
+
+### Content analysis
+
+`netifyd` from the OpenWrt feeds recognises the service behind a connection by
+its server name and pattern. `wrthogd` reads its local socket and adds up bytes
+per device, service and hour.
+
+* It is off until you say yes in the installer, which only asks on a router.
+* It sees services, not contents. Server names are never stored or shown.
+* Everything stays in RAM for 24 hours and never leaves your network.
+* Networks with "guest" or "gast" in their name are left out, and you can
+  exclude single devices. Health, dating, adult content, religion and politics
+  only count as "not recognised", as far as netifyd sorts them.
+* Tell the people who use your network. The law may require it.
+* netifyd needs 20 to 30 MB, more with many connections. If the router runs low
+  on memory, Wrthog restarts netifyd, and stops it if that keeps happening.
+* Limits: a VPN, encrypted server names (ECH) and shared servers hide services.
+  With flow offloading, netifyd may miss traffic.
+
+Services that netifyd does not know are in `files/www/wrthog/services.json`.
+The way netifyd counts was learned from the notes of
+[luci-app-appflow](https://github.com/VolanticSystems/luci-app-appflow).
 
 ## Write a module
 
@@ -107,6 +143,9 @@ WH.module({
 });
 
 WH.card({ page: 'home', id: 'leds', order: 70, when: () => true, html: () => WH.h`...` });
+
+WH.advice.push((i) => [{ id: 'leds', icon: 'lightbulb', title: 'Switch the LEDs off', text: 'They are on all night',
+	why: [{ tone: 'warn', title: 'LEDs', text: '3 are on' }], effect: 'A dark bedroom' }]);
 ```
 
 `WH.h` escapes everything that is put into it. Series go into

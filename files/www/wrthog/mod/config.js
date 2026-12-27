@@ -37,7 +37,7 @@ const modeFor = (modes, width) => { for (const g of ['EHT', 'HE', 'VHT', 'HT']) 
 // a radar check keeps the radio silent for a while before it may send
 const radar = (band, ch) => band !== 5 || ch < 52 || ch > 144 ? 0 : ch >= 120 && ch <= 128 ? 600 : 60;
 
-async function load(id, dev) {
+async function load(id, dev, want) {
 	const n = WH.node(id), r = n.radios[dev];
 
 	form = { id, dev, band: r.band, busy: true };
@@ -57,8 +57,18 @@ async function load(id, dev) {
 			widths: WIDTHS.filter((x) => modeFor(modes, x)),
 			powers: Array.from(new Set((p.results || []).map((x) => x.dbm))).filter((x) => x > 0)
 		});
+		if (want) suggest(want);
 	} catch (e) { form.problem = _('Die Einstellungen ließen sich nicht lesen.'); form.busy = false; }
 	WH.render();
+}
+
+// values of a recommendation, as far as this radio knows them
+function suggest(want) {
+	const f = form, near = f.powers.filter((x) => x <= +want.power).pop();
+
+	if (want.channel != null && (want.channel === 'auto' || f.channels.includes(+want.channel))) f.want.channel = String(want.channel);
+	if (want.width != null && f.widths.includes(+want.width)) f.want.width = String(want.width);
+	if (want.power === '') f.want.power = ''; else if (want.power != null && near) f.want.power = String(near);
 }
 
 const others = (ch) => WH.sortedNodes().filter((n) => n.id !== form.id && Object.keys(n.radios).some((k) => n.radios[k].band === form.band && n.radios[k].ch === ch)).map((n) => n.label);
@@ -66,7 +76,8 @@ const powerText = (v) => v === '' ? _('automatisch') : v + ' dBm';
 const channelText = (v) => v === 'auto' ? _('automatisch') : v;
 const changes = () => !form || !form.now ? [] : [['channel', _('Kanal'), channelText], ['width', _('Breite'), (v) => v + ' MHz'], ['power', _('Sendeleistung'), powerText]].filter(([k]) => form.now[k] !== form.want[k]).map(([k, t, f]) => ({ k, title: t, text: `${f(form.now[k])} → ${f(form.want[k])}` }));
 
-WH.does.tune = (id, dev) => { form = null; WH.open('tune', id + '/' + dev); load(id, dev); };
+WH.tune = (id, dev, want) => { form = null; WH.open('tune', id + '/' + dev); load(id, dev, want); };
+WH.does.tune = (id, dev) => WH.tune(id, dev);
 WH.inputs.tune = (v, el) => { form.want[el.dataset.id] = v; el.blur(); WH.render(); };
 
 const select = (id, title, options, value) => h`<label class="field">${title}<select data-change="tune" data-id="${id}">${options.map(([v, t]) => h`<option value="${v}"${raw(String(v) === value ? ' selected' : '')}>${t}</option>`)}</select></label>`;
@@ -106,6 +117,7 @@ async function apply(n, f, want) {
 	WH.render();
 
 	const end = (state, title, text) => { Object.assign(j, { state, title, text }); WH.render(); };
+	const said = [['channel', channelText], ['width', (v) => v + ' MHz'], ['power', powerText]].filter(([k]) => f.now[k] !== want[k]).map(([k, t]) => (k === 'channel' ? _('Kanal') + ' ' : '') + `${t(f.now[k])} → ${t(want[k])}`).join(', ');
 	const set = { channel: want.channel, htmode: modeFor(f.modes, +want.width) || f.htmode }, list = [];
 
 	if (want.power !== '') set.txpower = want.power;
@@ -141,6 +153,7 @@ async function apply(n, f, want) {
 					f.now = Object.assign({}, want);
 					f.want = Object.assign({}, want);
 					Object.assign(j, { old });
+					if (WH.tried) WH.tried({ key: `${n.id}/${f.dev}`, from: old, what: said });
 					await n.connect().catch(() => 0);
 					WH.say(_('Übernommen'));
 					return end('ok', _('Übernommen und bestätigt'), _('Das Band ist wieder da.'));

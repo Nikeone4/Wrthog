@@ -122,7 +122,7 @@ WH.card({
 
 WH.card({
 	page: 'traffic', id: 'apps', order: 30,
-	when: () => !!apps() && Object.keys(apps()).length > 0,
+	when: () => !!apps() && Object.keys(apps()).length > 0 && !WH.contentOf(),
 	html() {
 		const sum = {}, a = apps();
 
@@ -136,8 +136,8 @@ WH.card({
 
 WH.card({
 	page: 'traffic', id: 'more', order: 40,
-	when: () => !apps() && volumes().by.length > 0,
-	html: () => h`${WH.head(_('Mehr sehen'))}${WH.list([WH.row({ icon: 'extension', tone: 'primary', title: _('Welches Gerät nutzt welchen Dienst?'), sub: _('Dafür braucht der Router das Paket nlbwmon.'), wrap: true, more: true, act: 'go|setup' })])}`
+	when: () => !WH.contentOf() && volumes().by.length > 0,
+	html: () => h`${WH.head(_('Mehr sehen'))}${WH.list([WH.row({ icon: 'travel_explore', tone: 'primary', title: _('Wofür wird das Internet genutzt?'), sub: _('Video, Spiele, Cloud oder Updates, je Gerät. Dafür läuft auf dem Router die Inhaltsanalyse.'), wrap: true, more: true, act: 'open|module|content' })])}`
 });
 
 WH.clientPart({
@@ -145,7 +145,7 @@ WH.clientPart({
 	html(c) {
 		const a = apps() && apps()[c.id];
 
-		if (!a) return null;
+		if (!a || WH.contentOf()) return null;
 
 		const size = (k) => a[k][0] + a[k][1], l = Object.keys(a).sort((x, y) => (x === '*') - (y === '*') || size(y) - size(x)).slice(0, 6), top = Math.max(1, ...l.map(size));
 

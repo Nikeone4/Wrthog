@@ -6,7 +6,7 @@
 
 'use strict';
 
-window.WH = { version: '0.4.0', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
+window.WH = { version: '0.5.0', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
 
 (() => {
 
@@ -260,9 +260,9 @@ class Node {
 		if (board.error === DENIED) return false;
 
 		// rights are fixed at sign-in: after an update an old session lacks the new ones
-		if (rights.ubus && !this.fresh && this.caps.wrthog && this.caps.wrthog.networks) {
+		if (rights.ubus && !this.fresh && this.caps.wrthog && this.caps.wrthog.content) {
 			this.rights = rights.ubus;
-			if (!this.may('wrthog', 'networks')) { this.stale = true; return false; }
+			if (!this.may('wrthog', 'content')) { this.stale = true; return false; }
 		}
 		this.stale = false;
 
