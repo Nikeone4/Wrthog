@@ -203,7 +203,9 @@ The way netifyd counts was learned from the notes of
    device shows up
 2. WLANs and VLANs in one place: create, assign ports, a guest network with a
    QR code, one password per network on the same SSID, single clients into a
-   network. DHCP and DNS on the router: ranges, fixed addresses, own names
+   network. Wrthog then checks by itself whether a VLAN reaches every device
+   and says where it gets stuck. DHCP and DNS on the router: ranges, fixed
+   addresses, own names
 3. Routing and firewall, in plain sentences ("the TV may not reach the
    cameras") and as a full table for experts, with port forwarding. Block a
    device completely, or single services
