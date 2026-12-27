@@ -27,8 +27,11 @@ Ein Flugschreiber hält fest, welches Programm ein Gerät auslastet, erkennt
 einen Takt darin und sagt, was hilft. Dazu gibt es eine Netzprüfung und einen
 Bericht zum Weitergeben, ohne Namen und Adressen. SSH brauchst du dafür nicht.
 
-Als Nächstes kommen: WLANs und VLANs zentral anlegen, DHCP und DNS auf dem
-Router, dann Routing und Firewall, in einfachen Sätzen und als volle Tabelle.
+Als Nächstes kommen: Sicherung und Meldungen, etwa an Home Assistant. Danach
+WLANs und VLANs zentral anlegen, mit Gästenetz, dazu DHCP und DNS auf dem
+Router. Dann Routing und Firewall, in einfachen Sätzen und als volle Tabelle,
+und ein leichter Angriffsschutz. Er prüft keine Paketinhalte, ist also kein
+volles IPS.
 
 Der Name spricht sich wie „Warthog“, also Warzenschwein. Nur mit WRT drin.
 

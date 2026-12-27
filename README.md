@@ -176,12 +176,20 @@ The way netifyd counts was learned from the notes of
 
 ## What comes next
 
-1. WLANs and VLANs in one place: create, assign ports, one password per
-   network on the same SSID, single clients into a network
-2. DHCP and DNS on the router: ranges, fixed addresses, own names
+1. Backup and messages: save and restore the settings of all devices, and a
+   webhook, for example to Home Assistant, when something fails or a new
+   device shows up
+2. WLANs and VLANs in one place: create, assign ports, a guest network with a
+   QR code, one password per network on the same SSID, single clients into a
+   network. DHCP and DNS on the router: ranges, fixed addresses, own names
 3. Routing and firewall, in plain sentences ("the TV may not reach the
-   cameras") and as a full table for experts
-4. Remote access with WireGuard, messages when something fails
+   cameras") and as a full table for experts, with port forwarding. Block a
+   device completely, or single services
+4. What the firewall turned away, in plain words, and protection against
+   attacks: blocklists through banIP, port scans, devices of your own that
+   behave strangely. It does not look into packets, so it is not a full IPS
+5. Later: remote access with WireGuard, OpenWrt updates, speed limits,
+   choosing channels at night, a speed test with history, switch ports
 
 Every change will have to take itself back if the device cannot be reached
 afterwards, as the radio settings do today.
