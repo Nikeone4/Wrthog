@@ -54,12 +54,12 @@ Y
 /usr/bin/ucode /tmp/wan.uc & uci set network.wan=interface; uci commit network; sleep .5; rm -f /usr/sbin/netifyd
 run "jetzt ein Router" "n\n" /tmp/wrthog.sh \$S de; uci -q delete wrthog.main.role; uci commit wrthog
 inhalt() { echo "    -> Inhaltsanalyse '\$(uci -q get wrthog.main.content)', Freigabe nach außen: \$(grep enable_sink /etc/netifyd.conf 2>/dev/null)"; }
-run "Router, Inhaltsanalyse nein" "j\nn\nj\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, Inhaltsanalyse nein" "j\nn\nj\nj\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
 echo 'enable_sink = yes' > /etc/netifyd.conf
-run "Router, Inhaltsanalyse ja" "j\nn\nj\nj\nj\nj\n" /tmp/wrthog.sh \$S de; inhalt
-run "Router, bleibt an" "j\nn\nj\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
-run "Router, wieder aus" "j\nn\nj\nj\nj\nn\n" /tmp/wrthog.sh \$S de; inhalt
-teile() { echo "    -> Teile \$(ls /usr/share/wrthog 2>/dev/null | tr '\n' ' ')| Rolle '\$(uci -q get wrthog.main.role)', Oberfläche '\$(uci -q get wrthog.main.ui)', Zentrale '\$(uci -q get wrthog.main.central)' | \$(du -sk /www/wrthog | cut -f1) kB, core.js \$(ls /www/wrthog/core.js 2>/dev/null | wc -l)"; }
+run "Router, Inhaltsanalyse ja" "j\nn\nj\nj\nj\nj\nj\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, bleibt an" "j\nn\nj\nj\nj\nj\n\n" /tmp/wrthog.sh \$S de; inhalt
+run "Router, wieder aus" "j\nn\nj\nj\nj\nj\nn\n" /tmp/wrthog.sh \$S de; inhalt
+teile() { echo "    -> Teile \$(ls /usr/share/wrthog 2>/dev/null | tr '\n' ' ')| Rolle '\$(uci -q get wrthog.main.role)', Oberfläche '\$(uci -q get wrthog.main.ui)', Zentrale '\$(uci -q get wrthog.main.central)', Firewall-Recht \$(uci -q get rpcd.wrthog.write | grep -c firewall) | \$(du -sk /www/wrthog | cut -f1) kB, core.js \$(ls /www/wrthog/core.js 2>/dev/null | wc -l)"; }
 teile
 run "Rolle bleibt gewählt, anderes Profil: Access Point" "p\n1\nj\nn\nj\nj\nj\n" /tmp/wrthog.sh \$S de; teile
 # another device with Wrthog at home: this one can do without the interface
@@ -73,7 +73,7 @@ run "wenig Flash" "j\nj\nGeheim \"x\" 12\nGeheim \"x\" 12\nj\nj\n" /tmp/wrthog.s
 printf '#!/bin/sh\necho x; echo "overlay 9000 8900 100 99%% /overlay"\n' > /bb/df
 run "zu wenig Flash" "j\n" /tmp/wrthog.sh \$S de; rm /bb/df; mv /bb/df.alt /bb/df
 uci -q delete wrthog.main.ui; uci -q delete wrthog.main.role; uci commit wrthog; mkdir -p /www/wrthog
-run "wieder erkannt als Router" "\nn\nj\nj\n\n" /tmp/wrthog.sh \$S de; teile
+run "wieder erkannt als Router" "\nn\nj\nj\nj\n\n" /tmp/wrthog.sh \$S de; teile
 # --- the button in the web interface: helper and installer together
 cat > /tmp/procd.uc <<'Y'
 let u = require('ubus'), l = require('uloop'), fs = require('fs'); l.init(); let c = u.connect();

@@ -8,10 +8,12 @@
 //   relay      forwards requests to those devices, so one address is enough
 //   services   state of adblock, banIP, WireGuard and others, faults in the log
 //
-// and three parts in /usr/share/wrthog that are only loaded where they are of use:
+// and four parts in /usr/share/wrthog that are only loaded where they are of use:
 //
 //   traffic    amounts per device, where nlbwmon is installed
 //   access     no internet for a device, for a while or at night, on a router
+//   firewall   rules, port forwards and routes, with a way back, single devices over
+//              another line or a VPN, and what was refused, on a router
 //   content    which services the internet is used for, on a router, only if switched on
 //
 // Everything is optional: a source that does not exist on this device is
@@ -24,7 +26,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const VERSION = '0.7.3';
+const VERSION = '0.7.4';
 const API = 1;
 const TMP = '/tmp/wrthog';
 const STEP = 60;
@@ -48,6 +50,8 @@ const objects = (prefix) => filter(bus.list() || [], o => substr(o, 0, length(pr
 const has = (name) => index(bus.list() || [], name) >= 0;
 const call = (obj, method, args) => bus.call(obj, method, args || {});
 const text = (path) => { let s = fs.readfile(path); return s != null ? trim(s) : null; };
+// ucode of OpenWrt 22.03 only commits everything that is loaded, never one name
+const commit = (c, name) => c.commit(name) || c.commit();
 const parse = (s) => { try { return json(s); } catch (e) { return null; } };
 
 // One value becomes one printable character, a blank means "no value".
@@ -95,7 +99,7 @@ function loadConfig() {
 		if (s['.type'] == 'wrthog')
 			main = s;
 		else if (s['.type'] == 'label')
-			labels[name] = { name: s.name || '', icon: s.icon || '', tags: s.tags || '', skip: s.skip == '1', pause: s.pause || '', bed: s.bed || '' };
+			labels[name] = { name: s.name || '', icon: s.icon || '', tags: s.tags || '', skip: s.skip == '1', pause: s.pause || '', bed: s.bed || '', way: s.way || '', strict: s.strict == '1' };
 	}
 
 	let nodes = main.node || [];
@@ -108,7 +112,8 @@ function loadConfig() {
 		history: main.history || 'auto',
 		content: main.content == '1',
 		role: main.role in ROLES ? main.role : 'auto',
-		off: type(main.off) == 'array' ? main.off : main.off ? [ main.off ] : []
+		off: type(main.off) == 'array' ? main.off : main.off ? [ main.off ] : [],
+		watch: main.watch != '0'
 	};
 }
 
@@ -133,7 +138,27 @@ let jobs = [], running = 0, jobId = 0;
 const PARALLEL = (meminfo().MemAvailable || 0) > 65536 ? 12 : 6;
 let pump;
 
+// ucode of OpenWrt 22.03 cannot answer a request later. There a command that
+// belongs to one runs at once, and everything else waits for it.
+let direct = false;
+
+function later(req) {
+	if (type(req.defer) == 'function')
+		return req.defer();
+
+	direct = true;
+	uloop.timer(1, () => { direct = false; });
+}
+
 function run(argv, cb, first) {
+	if (direct) {
+		let out = sprintf('%s/job%d', TMP, ++jobId % 100000), code = system([ '/bin/sh', '-c', 'o="$1"; shift; exec "$@" >"$o" 2>/dev/null', 'wrthog', out, ...argv ]), s = fs.readfile(out);
+
+		fs.unlink(out);
+
+		return cb(code, s);
+	}
+
 	(first ? unshift : push)(jobs, { argv, cb });
 	pump();
 }
@@ -228,7 +253,7 @@ function ownAddresses() {
 // the same list. A part that is not wanted here is never even loaded.
 
 const LIB = '/usr/share/wrthog';
-const SWITCH = { traffic: 1, access: 1, content: 1 };
+const SWITCH = { traffic: 1, access: 1, firewall: 1, content: 1 };
 const PROGRAM = { nlbwmon: 'nlbw', netifyd: 'netifyd', nftables: 'nft' };
 const RELEASE = match(fs.readfile('/etc/openwrt_release') || '', /DISTRIB_RELEASE='([0-9]+)\./)?.[1];
 
@@ -315,13 +340,10 @@ function partsTable() {
 	};
 }
 
-const world = { fs, uloop, cursor, run, which, parse, meminfo, interfaces, uplinks, loadConfig, TMP, conf: () => conf };
+const world = { fs, uloop, cursor, run, which, parse, meminfo, interfaces, uplinks, loadConfig, TMP, conf: () => conf, bus, call, has, clamp, later, commit, direct: () => direct, ownAddresses };
 
-// The part itself, or nothing if it is off or cannot work here.
-function part(id) {
-	if (partState(id).state != 'on')
-		return null;
-
+// Loads a part, wanted or not.
+function load(id) {
 	if (!loaded[id])
 		try { loaded[id] = loadfile(`${LIB}/${id}.uc`)()(world); }
 		catch (e) {
@@ -333,6 +355,9 @@ function part(id) {
 
 	return loaded[id];
 }
+
+// The part itself, or nothing if it is off or cannot work here.
+const part = (id) => partState(id).state == 'on' ? load(id) : null;
 
 // "a?.b()" calls nothing at all in older versions of ucode and fails there
 function tell(id, what, ...args) {
@@ -984,7 +1009,6 @@ function discover() {
 		});
 }
 
-
 function toInt(a) {
 	let p = split(a, '.');
 
@@ -1525,6 +1549,10 @@ const service = {
 			if (id == 'content' && on && match(fs.readfile('/etc/netifyd.conf') || '', /(^|\n) *enable_sink *= *yes/))
 				return req.reply({ error: 'sink', ...partsTable() });
 
+			// first the answer to the change that waits
+			if (!on && id == 'firewall' && loaded.firewall && loaded.firewall.waits())
+				return req.reply({ error: 'pending' });
+
 			if (!on && loaded[id]?.stop)
 				loaded[id].stop();
 
@@ -1545,16 +1573,19 @@ const service = {
 			else
 				c.delete('wrthog', 'main', 'off');
 
-			c.commit('wrthog');
+			commit(c, 'wrthog');
 			loadConfig();
 			servicesAt = 0;
 
 			if (id == 'access')
 				tell('access', 'apply');
 
+			if (id == 'firewall')
+				tell('firewall', 'tick');
+
 			// netifyd is only there for this and is what needs the memory
 			if (id == 'content' && fs.access('/etc/init.d/netifyd', 'x')) {
-				req.defer();
+				later(req);
 
 				return run([ '/etc/init.d/netifyd', on ? 'enable' : 'disable' ], () => run([ '/etc/init.d/netifyd', on ? 'start' : 'stop' ], () => {
 					tell('content', 'start');
@@ -1585,7 +1616,7 @@ const service = {
 				return req.reply({ error: 'busy' });
 
 			checking = true;
-			req.defer();
+			later(req);
 			checkNet((r) => { checking = false; checked = r; req.reply(r); });
 		}
 	},
@@ -1598,7 +1629,7 @@ const service = {
 			if (req.args.fresh ? time() - latest.at < 30 : !consent() || time() - latest.at < (latest.bad ? 3600 : 86400))
 				return req.reply(releaseTable());
 
-			req.defer();
+			later(req);
 			look(() => req.reply(releaseTable()));
 		}
 	},
@@ -1613,7 +1644,7 @@ const service = {
 				return req.reply({ ok: true, ...releaseTable() });
 
 			updating = time();
-			req.defer();
+			later(req);
 			look((s) => {
 				if (!s || !newer(latest.version, VERSION)) {
 					updating = 0;
@@ -1645,7 +1676,7 @@ const service = {
 	services: {
 		args: { ...S },
 		call: (req) => {
-			req.defer();
+			later(req);
 			servicesTable((r) => req.reply(r));
 		}
 	},
@@ -1664,8 +1695,70 @@ const service = {
 				resume[name] = { at: time() + clamp(req.args.minutes, 1, 1440) * 60, act: act == 'suspend' ? 'resume' : 'start' };
 
 			fs.writefile(`${TMP}/resume.json`, sprintf('%J', resume));
-			req.defer();
+			later(req);
 			run([ init, act ], (code) => { servicesAt = 0; req.reply({ ok: code == 0, code }); }, true);
+		}
+	},
+
+	firewall: {
+		args: { ...S },
+		call: (req) => {
+			let f = part('firewall');
+
+			return f ? f.rules(req) : req.reply({ can: false, sections: [], hosts: {}, hits: {}, skipped: [], lines: [], files: [] });
+		}
+	},
+
+	routing: {
+		args: { ...S },
+		call: (req) => {
+			let f = part('firewall');
+
+			return f ? f.routes(req) : req.reply({ can: false, sections: [], routes: [], rules: [], way: { can: false, lines: [], list: {} } });
+		}
+	},
+
+	refused: {
+		args: { ...S },
+		call: (req) => req.reply(tell('firewall', 'refused') || { on: false, since: 0, now: time(), hours: {}, sources: {}, ports: {}, inner: {} })
+	},
+
+	path: {
+		args: { src: '', dst: '', ...S },
+		call: (req) => {
+			let f = part('firewall');
+
+			return f ? f.path(req) : req.reply({ error: 'no router' });
+		}
+	},
+
+	change: {
+		args: { ops: [], rev: '', seconds: 0, cut: [], ...S },
+		call: (req) => {
+			let f = part('firewall');
+
+			return f ? f.change(req) : req.reply({ error: 'no router' });
+		}
+	},
+
+	// These two always have to work while a change waits, whatever else the
+	// device thinks of itself in the meantime.
+	confirm: {
+		args: { ...S },
+		call: (req) => loaded.firewall ? loaded.firewall.confirm(req) : req.reply({ error: 'late' })
+	},
+
+	takeback: {
+		args: { ...S },
+		call: (req) => loaded.firewall ? loaded.firewall.takeback(req) : req.reply({ error: 'late' })
+	},
+
+	way: {
+		args: { mac: '', line: '', strict: false, ...S },
+		call: (req) => {
+			let f = part('firewall');
+
+			return f ? f.way(req) : req.reply({ error: 'no router' });
 		}
 	},
 
@@ -1684,7 +1777,7 @@ const service = {
 			if (!body || length(jobs) > 40)
 				return req.reply({ error: 'busy' });
 
-			req.defer();
+			later(req);
 			run([ ...fetch(k), '-T', '8', '-O', '-', '--post-data=' + sprintf('%J', body), url(addr, k, '/ubus') ], (code, s) => {
 				req.reply(code == 0 && length(s) ? { body: s } : { error: 'unreachable' });
 			}, true);
@@ -1730,12 +1823,12 @@ const service = {
 
 			let c = cursor();
 
-			let old = conf.labels[key] || {}, keep = { skip: old.skip ? '1' : '', pause: old.pause || '', bed: old.bed || '' };
+			let old = conf.labels[key] || {}, keep = { skip: old.skip ? '1' : '', pause: old.pause || '', bed: old.bed || '', way: old.way || '', strict: old.strict ? '1' : '' };
 
 			c.load('wrthog');
 			c.delete('wrthog', key);
 
-			if (name != '' || icon != '' || tags != '' || keep.skip || keep.pause || keep.bed) {
+			if (name != '' || icon != '' || tags != '' || keep.skip || keep.pause || keep.bed || keep.way) {
 				c.set('wrthog', key, 'label');
 
 				for (let k, v in keep)
@@ -1752,7 +1845,7 @@ const service = {
 					c.set('wrthog', key, 'tags', tags);
 			}
 
-			c.commit('wrthog');
+			commit(c, 'wrthog');
 			loadConfig();
 
 			return req.reply({ labels: conf.labels });
@@ -1765,6 +1858,24 @@ if (!bus.publish('wrthog', service)) {
 	exit(1);
 }
 
+// for the parts, now that these exist
+world.list = list;
+world.toInt = toInt;
+
+// a change that nobody confirmed, and then the power was gone
+// Then the way back comes first, even if the line is down and this does not look
+// like a router right now, or if somebody has switched the part off.
+if (fs.access('/etc/wrthog-undo.json')) {
+	let f = load('firewall');
+
+	if (f)
+		f.recover();
+}
+
+// another line is in use now: do not wait for the next minute
+if (bus.listener)
+	bus.listener('network.interface', () => tell('firewall', 'lines'));
+
 // ------------------------------------------------------------------ timers
 
 let sampler, finder;
@@ -1772,6 +1883,9 @@ let sampler, finder;
 // switched off while a break was running, by hand and with a restart
 if (index(conf.off, 'access') >= 0 && which('nft'))
 	run([ 'nft', 'delete', 'table', 'inet', 'wrthog' ], () => 0);
+
+if (index(conf.off, 'firewall') >= 0 && which('nft') && load('firewall'))
+	loaded.firewall.stop();
 
 sampler = uloop.timer(500, () => {
 	sample();
@@ -1783,6 +1897,7 @@ finder = uloop.timer(1500, () => {
 	tell('content', 'start');
 	tell('content', 'watch');
 	tell('access', 'apply');
+	tell('firewall', 'tick');
 	resumeDue();
 	finder.set(60000);
 });
@@ -1800,6 +1915,9 @@ if (uloop.signal)
 			// cleans up at the end, so leave without the cleaning.
 			if (loaded.content)
 				loaded.content.save();
+
+			if (loaded.firewall)
+				loaded.firewall.save();
 
 			system(`kill -9 ${fs.readlink('/proc/self')}`);
 			uloop.end();

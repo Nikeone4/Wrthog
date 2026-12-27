@@ -47,7 +47,7 @@ return {
 		if (traffic && time() - trafficAt < 60)
 			return req.reply({ available: true, hosts: traffic });
 
-		req.defer();
+		w.later(req);
 		run([ 'nlbw', '-c', 'json', '-g', 'mac,layer7' ], (code, s) => {
 			traffic = trafficTable(s) || traffic || {};
 			trafficAt = time();

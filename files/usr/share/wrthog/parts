@@ -11,4 +11,5 @@ helper  any     20   250     22  ucode,ucode-mod-fs,ucode-mod-ubus,ucode-mod-uci
 ui      any      0   700     21  -
 traffic any      0     0     22  nlbwmon
 access  router   0     0     22  nftables
+firewall router  0     0     22  nftables
 content router  96  8000     24  netifyd,ucode-mod-socket

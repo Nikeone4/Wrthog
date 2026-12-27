@@ -42,7 +42,10 @@ if [ "$1" = remove ] || [ "$1" = entfernen ]; then
 	uci -q delete rpcd.wrthog && uci commit rpcd
 	yes "Auch deine Namen und Symbole löschen? [j/N] " "Delete your names and icons as well? [y/N] " n && rm -f /etc/config/wrthog
 	rm -rf "$WWW" "$LIB" /tmp/wrthog
-	rm -f /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$KEEP"
+	rm -f /usr/sbin/wrthogd /etc/init.d/wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$ACL/wrthog-firewall.json" /etc/wrthog-undo.json "$KEEP"
+	# its own tables: breaks, lines for single devices, the counter
+	for t in wrthog wrthog_way wrthog_watch; do nft delete table inet $t; done 2>/dev/null
+	for f in -4 -6; do for p in 7009 7011 7012 7013 7014 7015 7016 7017; do while ip $f rule del pref $p; do :; done; done; done 2>/dev/null
 	say "Wrthog ist entfernt." "Wrthog is removed."
 	exit 0
 fi
@@ -203,6 +206,7 @@ OLD=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$WWW/node.json" 2>/dev/null)
 HASH=$(uci -q get rpcd.wrthog.password)
 RIGHTS=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-config && RIGHTS=y
 UPDATES=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-update && UPDATES=y
+RULES=n; uci -q get rpcd.wrthog.write 2>/dev/null | grep -q wrthog-firewall && RULES=y
 
 if [ -n "$AUTO" ]; then
 	[ -n "$HASH" ] && [ $UPDATES = y ] || die "Updates per Knopf sind auf diesem Gerät nicht erlaubt." "updates by button are not allowed on this device."
@@ -260,6 +264,15 @@ if [ $RIGHTS = y ]; then
 	yes "Darf Wrthog weiterhin etwas ändern? Neu: auch eigene Funktionen ein- und ausschalten, etwa die Inhaltsanalyse. [J/n] " "Keep allowing Wrthog to make changes? New: also switch its own parts on and off, such as the content analysis. [Y/n] " y || RIGHTS=n
 else
 	yes "Darf Wrthog auch Funkeinstellungen ändern, Dienste pausieren, Geräten das Internet sperren und eigene Funktionen schalten? [j/N] " "Allow Wrthog to change radio settings, pause services, block the internet for devices and switch its own parts as well? [y/N] " n && RIGHTS=y
+fi
+
+# rules only make sense where the traffic of all networks passes. Somebody who
+# has chosen another profile does not need the right any more.
+[ "$ROLE" = router ] || [ -z "$SURE" ] || RULES=n
+if [ $RULES = y ]; then
+	yes "Darf Wrthog weiterhin Firewall und Routing ändern? [J/n] " "Keep allowing Wrthog to change firewall and routing? [Y/n] " y || RULES=n
+elif [ $HELPER = 1 ] && [ "$ROLE" = router ]; then
+	yes "Darf Wrthog auch Firewall und Routing ändern? Wer das Wrthog-Passwort hat, kann dann Ports ins Internet öffnen. Jede Änderung nimmt sich zurück, wenn der Router danach nicht erreichbar ist. [j/N] " "Allow Wrthog to change firewall and routing as well? Whoever has the Wrthog password can then open ports to the internet. Every change takes itself back if the router cannot be reached afterwards. [y/N] " n && RULES=y
 fi
 
 if [ $UPDATES = y ]; then
@@ -362,7 +375,7 @@ printf '{"app":"wrthog","api":1,"version":"%s","id":"%s","name":"%s"}\n' "$NEW" 
 find "$WWW" -type d -exec chmod 755 {} +
 find "$WWW" -type f -exec chmod 644 {} +
 
-cp "$TMP/setup/wrthog.json" "$TMP/setup/wrthog-config.json" "$TMP/setup/wrthog-update.json" "$ACL/"
+cp "$TMP/setup/wrthog.json" "$TMP/setup/wrthog-config.json" "$TMP/setup/wrthog-update.json" "$TMP/setup/wrthog-firewall.json" "$ACL/"
 [ -f /etc/config/wrthog ] || cp "$TMP/setup/wrthog.conf" /etc/config/wrthog
 uci -q get wrthog.main >/dev/null || uci set wrthog.main=wrthog
 # only what a person has confirmed, a guess stays a guess
@@ -386,6 +399,7 @@ uci add_list rpcd.wrthog.read=wrthog
 uci add_list rpcd.wrthog.write=wrthog
 [ $RIGHTS = y ] && { uci add_list rpcd.wrthog.read=wrthog-config; uci add_list rpcd.wrthog.write=wrthog-config; }
 [ $UPDATES = y ] && uci add_list rpcd.wrthog.write=wrthog-update
+[ $RULES = y ] && uci add_list rpcd.wrthog.write=wrthog-firewall
 uci commit rpcd
 
 if [ $HELPER = 1 ]; then
@@ -395,6 +409,8 @@ if [ $HELPER = 1 ]; then
 		p="${f##*/}"; n=$(rule "${p%.uc}" 2)
 		if [ "$n" = any ] || [ "$n" = "$ROLE" ] || [ -z "$SURE" ]; then cp "$f" "$LIB/"; fi
 	done
+	# a change of the rules that still waits for a yes has to find its way back
+	[ ! -f /etc/wrthog-undo.json ] || cp "$TMP/setup/firewall.uc" "$LIB/"
 	chmod 644 "$LIB"/*
 	cp "$TMP/setup/wrthog.init" /etc/init.d/wrthog && chmod 755 /etc/init.d/wrthog
 	/etc/init.d/wrthog enable
@@ -404,7 +420,7 @@ if [ $HELPER = 1 ]; then
 fi
 
 # survive an update of OpenWrt that keeps the settings
-printf '%s\n' "$WWW/" "$LIB/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$KEEP" > "$KEEP"
+printf '%s\n' "$WWW/" "$LIB/" /usr/sbin/wrthogd /etc/init.d/wrthog /etc/rc.d/S95wrthog /etc/rc.d/K05wrthog "$ACL/wrthog.json" "$ACL/wrthog-config.json" "$ACL/wrthog-update.json" "$ACL/wrthog-firewall.json" "$KEEP" > "$KEEP"
 
 # -------------------------------------------------------------------- check
 

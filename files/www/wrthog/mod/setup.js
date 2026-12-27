@@ -101,7 +101,7 @@ WH.does.leave = () => WH.leave();
 const WORDS = [
 	[() => _('Kanal, Kanalbreite, Frequenz, Funkzeit'), 'wifi', 'channels'], [() => _('SSID, WLAN-Name, Gäste, WPA'), 'wifi', 'ssids'], [() => _('Wechsel, 802.11r, usteer, DAWN'), 'wifi', 'roaming'],
 	[() => _('VLAN, Adressbereich, Anschlüsse'), 'net', 'nets'], [() => _('Topologie, Aufbau, Verkabelung'), 'net', 'plan'], [() => _('Glasfaser, Antwortzeit, Ausfall, Leitung'), 'net', 'line'],
-	[() => _('Access Points, Router, Vergleich'), 'devices', 'infra'], [() => _('Datenmenge, Streaming, Spiele'), 'traffic', 'use'], [() => _('Schlafenszeit, Internet-Pause, Kinder'), 'traffic', 'rules'], [() => _('Werbung, Adblock, banIP, Schutz'), 'traffic', 'filter'],
+	[() => _('Access Points, Router, Vergleich'), 'devices', 'infra'], [() => _('Datenmenge, Streaming, Spiele'), 'traffic', 'use'], [() => _('Schlafenszeit, Internet-Pause, Kinder'), 'traffic', 'rules'], [() => _('Firewall, Portfreigabe, Regel, Zone, sperren'), 'traffic', 'rules'], [() => _('Route, Weg, Ersatzleitung, VPN'), 'net', 'line'], [() => _('Angriffe, abgewiesen, Portscan'), 'traffic', 'filter'], [() => _('Werbung, Adblock, banIP, Schutz'), 'traffic', 'filter'],
 	[() => _('Anmelden, Passwort, Gerät hinzufügen, Sprache'), 'setup', 'access'], [() => _('Version, Lizenz, aktualisieren'), 'setup', 'updates'], [() => _('Profil, Funktionen, Module, Pakete, Tailscale, SQM'), 'setup', 'services'], [() => _('Fehler, Auslastung, Bericht, prüfen'), 'setup', 'diagnose']
 ];
 

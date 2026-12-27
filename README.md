@@ -59,6 +59,14 @@ follows your device. If it asks for less transparency, the bars are opaque.
   pause the ad blocker for ten minutes, restart what is stuck
 * **Internet breaks:** switch the internet off for a device or for everything
   with a tag, for half an hour or every night. The home network stays reachable
+* **Firewall:** who may reach whom as a table to tap on, rules as sentences
+  ("the TV may not reach the cameras"), openings from outside, zones. The same
+  rules as a full table for experts, with hits and every option
+* **Does it get through?** Choose two devices and see which rule decides
+* **Routing:** routes of your own, the whole table, and another line or a VPN
+  for a single device, on request without a fallback
+* **Refused:** what the firewall turned away in 24 hours, by port, sender and
+  time, and between your own networks, with a button to allow exactly that
 * **Faults:** what the system log complains about, in plain words and with what
   helps: a full memory, crashes, radar, a loose cable, a wrong Wi-Fi password,
   blocklists that could not be loaded
@@ -71,7 +79,8 @@ follows your device. If it asks for less transparency, the bars are opaque.
   why something is not possible there
 
 Networks and VLANs are only shown so far. Radio settings, services and internet
-breaks can be changed as well, if you allow it during the installation.
+breaks can be changed as well, if you allow it during the installation. Firewall
+and routing need a permission of their own.
 
 ## What makes it fit
 
@@ -89,7 +98,8 @@ where it finds what it needs.
 | `mwan3` | state of several internet lines |
 | `netifyd` and OpenWrt 24.10 or newer, on the router | content analysis, if you switch it on |
 | `adblock`, `banip`, `sqm-scripts`, `ddns-scripts` and others | their state, and buttons to pause or restart them |
-| `nftables` (22.03 and newer), on the router | internet breaks and bedtime |
+| `nftables` (22.03 and newer), on the router | internet breaks and bedtime, count of refused access |
+| `firewall4` (22.03 and newer), on the router | rules, openings and routes; changing them needs 23.05 |
 | `umdns` | recognises televisions, speakers and printers better, finds devices |
 | `lldpd` | finds devices, shows which port leads where |
 | little free flash | no interface on that device, you use it through another one |
@@ -103,7 +113,7 @@ another one.
 | Profile | how it is recognised | what it gets |
 |---|---|---|
 | access point or switch | does not lead to the internet | readings, Wi-Fi, discovery, history, diagnosis, and the interface as a reserve |
-| router | the internet leaves through another door than the home network | the same, plus internet breaks and content analysis |
+| router | the internet leaves through another door than the home network | the same, plus internet breaks, firewall and routing, and content analysis |
 | server | no Wi-Fi, not a router, 256 MB of memory or more | like an access point, meant as the device that you open |
 
 Memory and flash do not say what a device is there for, so they only decide
@@ -116,6 +126,7 @@ needs:
 | interface | any | | 700 kB | 21.02 |
 | services per client | any | | | 22.03, `nlbwmon` |
 | internet breaks | router | | | 22.03, `nftables` |
+| firewall and routing | router | | | 22.03, `nftables`; changes need 23.05 |
 | content analysis | router | 96 MB | 8 MB, unless netifyd is there | 24.10, `netifyd` |
 
 "Profiles and features" in the interface shows for every device what is on,
@@ -169,8 +180,9 @@ Remove it again with `sh /www/wrthog/install.sh remove`.
 * `files/usr/share/rpcd/acl.d/` holds the rights. The login `wrthog` can
   read and nothing else. Changing radio settings, services and internet breaks
   is a second group that the installer only grants if you say so. It also covers
-  switching parts of Wrthog on and off. Radio changes
-  use the same rollback as LuCI.
+  switching parts of Wrthog on and off. Radio changes use the same rollback as
+  LuCI. Firewall and routing are a third group, asked for on a router only:
+  whoever has the password could open ports with it.
 
 ### Discovery
 
@@ -187,6 +199,34 @@ needs a look around: the radio listens to other channels for a moment, only
 when you tap on it, and only for logins that may change radio settings. Then
 every candidate gets a number for how much others cover it, weighted by how
 loud they are here. Your own access points count as well.
+
+### Firewall and routing
+
+Wrthog reads `/etc/config/firewall`, `network` and `dhcp` and changes single
+options of rules, openings, directions, zones, routes and fixed addresses.
+Everything else stays as you made it in LuCI, also what Wrthog does not know.
+Options that could start a program cannot be written.
+
+* Changes are collected. Before you apply them you see who reaches whom
+  afterwards, and a warning if you would lock yourself out.
+* `fw4 check` has to accept the rules, and none of the new ones may be skipped.
+* Then the router waits 90 seconds. The page stays silent until its old
+  connection is closed, comes back with a new one and confirms. Otherwise the
+  router restores everything. The copy is on flash, so pulling the plug helps too.
+* Two devices in the same network do not talk through the router. No rule can
+  separate them, and Wrthog says so.
+* "Does it get through?" is calculated for IPv4. It does not know your own
+  nftables files, banIP or rules with marks and sets.
+
+The count of refused access is a table of its own, `inet wrthog_watch`. It
+writes down new connections before and after the firewall; what is missing was
+refused. It never drops anything, stays in RAM and can be switched off with
+`option watch '0'` in `/etc/config/wrthog`. Most of it is noise from port scans.
+
+A line for a single device is a mark in `inet wrthog_way` and a routing table of
+its own, made again after a restart. It covers IPv4; IPv6 of that device is
+refused on the other lines meanwhile. With `mwan3` or `pbr` running, Wrthog
+leaves this to them.
 
 ### Internet breaks
 
@@ -239,25 +279,24 @@ The way netifyd counts was learned from the notes of
 
 ## What comes next
 
-1. Backup and messages: save and restore the settings of all devices, and a
+1. Update single devices from one place, not only all of them at once
+2. Backup and messages: save and restore the settings of all devices, and a
    webhook, for example to Home Assistant, when something fails or a new
    device shows up
-2. WLANs and VLANs in one place: create, assign ports, a guest network with a
+3. WLANs and VLANs in one place: create, assign ports, a guest network with a
    QR code, one password per network on the same SSID, single clients into a
    network. Wrthog then checks by itself whether a VLAN reaches every device
    and says where it gets stuck. DHCP and DNS on the router: ranges, fixed
    addresses, own names
-3. Routing and firewall, in plain sentences ("the TV may not reach the
-   cameras") and as a full table for experts, with port forwarding. Block a
-   device completely, or single services
-4. What the firewall turned away, in plain words, and protection against
-   attacks: blocklists through banIP, port scans, devices of your own that
-   behave strangely. It does not look into packets, so it is not a full IPS
-5. Later: remote access with WireGuard, OpenWrt updates, speed limits,
+4. Block a device completely, or single services
+5. Protection against attacks: blocklists through banIP, port scans, devices of
+   your own that behave strangely. It does not look into packets, so it is not
+   a full IPS
+6. Later: remote access with WireGuard, OpenWrt updates, speed limits,
    choosing channels at night, a speed test with history, switch ports
 
 Every change will have to take itself back if the device cannot be reached
-afterwards, as the radio settings do today.
+afterwards, as radio settings, firewall and routes do today.
 
 ## Write a module
 
@@ -304,6 +343,7 @@ file in `/usr/share/rpcd/acl.d/` and its name to the login `wrthog` in
     python3 tools/strings.py          compares the texts with the translations
     bash test/up.sh start             four simulated devices (see the comments)
     python3 test/ui.py                uses the interface like a person would
+    bash test/firewall.sh             real fw4, real packets, lockout and way back
 
 Open `index.html?demo=voll`, `?demo=aps` or `?demo=solo` for an example
 network without any device.

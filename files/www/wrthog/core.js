@@ -6,7 +6,7 @@
 
 'use strict';
 
-window.WH = { version: '0.7.3', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
+window.WH = { version: '0.7.4', home: 'https://raw.githubusercontent.com/Nikeone4/Wrthog/package', icons: {}, lang: {}, modules: [], rules: [] };
 
 (() => {
 
@@ -260,9 +260,9 @@ class Node {
 		if (board.error === DENIED) return false;
 
 		// rights are fixed at sign-in: after an update an old session lacks the new ones
-		if (rights.ubus && !this.fresh && this.caps.wrthog && this.caps.wrthog.trace) {
+		if (rights.ubus && !this.fresh && this.caps.wrthog && this.caps.wrthog.firewall) {
 			this.rights = rights.ubus;
-			if (!this.may('wrthog', 'trace') || (this.caps.wrthog.part && this.may('wrthog', 'service') && !this.may('wrthog', 'part'))) { this.stale = true; return false; }
+			if (!this.may('wrthog', 'firewall') || (this.caps.wrthog.part && this.may('wrthog', 'service') && !this.may('wrthog', 'part'))) { this.stale = true; return false; }
 		}
 		this.stale = false;
 
@@ -467,7 +467,7 @@ let running = false, timer = 0;
 WH.tick = async () => {
 	clearTimeout(timer);
 
-	if (!running && !document.hidden && net.entry && net.entry.state !== 'login') {
+	if (!running && !document.hidden && !(WH.quiet > Date.now()) && net.entry && net.entry.state !== 'login') {
 		running = true;
 
 		const t = Date.now(), nodes = Array.from(net.nodes.values());

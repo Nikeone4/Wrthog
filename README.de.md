@@ -51,11 +51,27 @@ möglich ist und was warum nicht geht. Vorhandene Teile schaltest du dort ein
 und aus. Ist der Flash knapp, kommt ein Gerät ohne eigene Oberfläche aus, und
 du bedienst es über ein anderes.
 
-Als Nächstes kommen: Sicherung und Meldungen, etwa an Home Assistant. Danach
+Firewall und Routing bedienst du in einfachen Sätzen: „Der Fernseher darf die
+Kameras nicht erreichen.“ Eine Tafel zeigt, welches Netz wohin darf, ein Tipp
+ändert es. Dazu kommen Freigaben von außen, eigene Routen und ein eigener Weg
+ins Internet für einzelne Geräte, etwa über die Ersatzleitung oder ein VPN. Für
+Experten gibt es dieselben Regeln als volle Tabelle.
+
+Änderungen werden erst gesammelt. Vor dem Anwenden siehst du, wer danach wen
+erreicht. Kommt Wrthog danach nicht mehr an den Router, stellt der nach 90
+Sekunden alles wieder her, auch nach einem Stromausfall. „Kommt das durch?“ sagt
+dir, welche Regel entscheidet. Zwei Geräte im selben Netz kann keine Regel
+trennen, denn ihr Verkehr läuft nicht über den Router.
+
+Unter Filter steht, was die Firewall in 24 Stunden abgewiesen hat, von außen und
+zwischen deinen Netzen. Von außen ist das fast immer Rauschen und kein Angriff.
+
+Als Nächstes kommen: einzelne Geräte zentral aktualisieren, nicht nur alle auf
+einmal. Dann Sicherung und Meldungen, etwa an Home Assistant. Danach
 WLANs und VLANs zentral anlegen, mit Gästenetz, dazu DHCP und DNS auf dem
 Router. Wrthog prüft dann selbst, ob ein VLAN auf jedem Gerät ankommt, und
-sagt, wo es hängt. Dann Routing und Firewall, in einfachen Sätzen und als volle Tabelle,
-und ein leichter Angriffsschutz. Er prüft keine Paketinhalte, ist also kein
+sagt, wo es hängt. Dann das völlige Sperren einzelner Geräte oder Dienste und
+ein leichter Angriffsschutz. Er prüft keine Paketinhalte, ist also kein
 volles IPS.
 
 ## Installieren
@@ -90,6 +106,8 @@ Version nicht, kehrt das Gerät von selbst zur alten zurück.
 * Ohne deine Zustimmung bei der Installation kann Wrthog nur lesen. Erlaubst du
   Änderungen, stellt das Gerät die alten Funkeinstellungen von selbst wieder
   her, falls etwas schiefgeht.
+* Firewall und Routing brauchen ein eigenes Ja. Wer das Wrthog-Passwort hat,
+  könnte sonst Ports ins Internet öffnen. Ändern geht ab OpenWrt 23.05.
 * Der Verlauf liegt nur im Arbeitsspeicher und wird nie in den Flash
   geschrieben.
 * Gib den Port nie im Router frei, denn dahinter liegt auch LuCI. Von unterwegs

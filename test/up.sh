@@ -12,7 +12,7 @@ shift; stop; rm -rf /tmp/nw; mkdir -p /tmp/nw /var/run/ubus /etc/config /www /tm
 declare -A IP=([oben]=127.0.0.8 [unten]=127.0.0.9 [garten]=127.0.0.10 [router]=127.0.0.2) UC=([oben]=25.12 [unten]=24.10 [garten]=23.05 [router]=25.12)
 for n in ${@:-oben unten garten router}; do
 	D=/tmp/nw/$n; mkdir -p $D/{ubus,config,www/wrthog/mod,tmp}
-	cp -r $F/www/wrthog/. $D/www/wrthog/; echo "{\"app\":\"wrthog\",\"api\":1,\"version\":\"0.7.3\",\"id\":\"id$n\"}" > $D/www/wrthog/node.json
+	cp -r $F/www/wrthog/. $D/www/wrthog/; echo "{\"app\":\"wrthog\",\"api\":1,\"version\":\"0.7.4\",\"id\":\"id$n\"}" > $D/www/wrthog/node.json
 	cp $F/etc/config/wrthog $D/config/ 2>/dev/null
 	PW='$1$$9kIM2qTVaYwsKkf7lMAYR1'; [ $n = unten ] && [ -n "$ANDERES" ] && PW=$($P/bin/uhttpd -m "anderes-Passwort")
 	printf "config login\n\toption username 'root'\n\toption password 'x'\n\tlist read '*'\n\tlist write '*'\n\nconfig login 'wrthog'\n\toption username 'wrthog'\n\toption password '%s'\n\tlist read 'wrthog'\n\tlist write 'wrthog'\n" "$PW" > $D/config/rpcd

@@ -27,6 +27,9 @@ with sync_playwright() as p:
     g.click('#sheet [data-do="part|demo-router/content|1"]'); g.wait_for_timeout(1200); ok('wieder an', 'Ausschalten' in T('#sheet'))
     g.evaluate("WH.open('part','demo-router/access')"); g.wait_for_timeout(400); g.click('#sheet [data-do="part|demo-router/access|"]'); g.wait_for_timeout(1200); ok('Pausen aus', not g.evaluate("WH.sortedNodes().some(n=>n.svc&&n.svc.access&&n.svc.access.can)"))
     g.click('#sheet [data-do="part|demo-router/access|1"]'); g.wait_for_timeout(1200); ok('Pausen an', g.evaluate("WH.sortedNodes().some(n=>n.svc&&n.svc.access&&n.svc.access.can)"))
+    g.evaluate("WH.open('part','demo-router/firewall')"); g.wait_for_timeout(400); g.click('#sheet [data-do="part|demo-router/firewall|"]'); g.wait_for_timeout(1200); ok('Firewall aus', not g.evaluate("!!WH.gate()")); shot('t7')
+    g.evaluate("WH.does.go('traffic','rules')"); g.wait_for_timeout(500); ok('keine Regeln mehr', 'Wer darf wohin' not in T(), T()[:200])
+    g.click('#sheet [data-do="part|demo-router/firewall|1"]') if g.locator('#sheet [data-do="part|demo-router/firewall|1"]').is_visible() else g.evaluate("WH.does.part('demo-router/firewall','1')"); g.wait_for_timeout(1200); ok('Firewall an', g.evaluate("!!WH.gate()"))
     g.evaluate("WH.open('parts','demo-garten')"); g.wait_for_timeout(400); t = T('#sheet'); ok('Gerät ohne Oberfläche', 'hier nicht installiert' in t and 'nur auf einem Router' in t and '410 kB' in t, t); shot('t5')
     g.evaluate("WH.open('part','demo-garten/ui')"); g.wait_for_timeout(400); ok('mit Grund', '700 kB' in T('#sheet')); shot('t6')
     for k in ('aps', 'solo'):
