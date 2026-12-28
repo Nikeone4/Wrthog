@@ -148,7 +148,13 @@ function collect(extra, cb) {
 				return cb({ error: 'failed' });
 
 			packages((have) => sums(`${STAGE}/r/`, list, (files) => {
-				let sv = services(), b = board(), m = { v: 1, at: time(), ...b, on: sv.on, off: sv.off };
+				let sv = services(), b = board(), us = 0;
+
+				// what unpacking will write, so that a restore can ask for the room
+				for (let p in list)
+					us += fs.lstat(`${STAGE}/r/${p}`)?.size || 0;
+
+				let m = { v: 1, at: time(), ...b, on: sv.on, off: sv.off, usize: us };
 
 				fs.writefile(`${STAGE}/r/${INFO}`, sprintf('%J\n', m));
 				fs.writefile(`${STAGE}/r/${PACKAGES}`, join('\n', have) + '\n');
@@ -315,7 +321,23 @@ function table(req) {
 
 // ----------------------------------------------------------------- put back
 
-const note = (o) => fs.writefile(STATE, sprintf('%J\n', o));
+// The note only counts once it is really in place: written to the side, read
+// back, compared, and renamed over. Otherwise a full flash could pretend to
+// have been written, and the device would not know the way back.
+function note(o) {
+	let s = sprintf('%J\n', o), tmp = STATE + '.wrthog';
+
+	fs.writefile(tmp, '');
+	fs.chmod(tmp, 0600);
+
+	if (fs.writefile(tmp, s) != length(s) || (fs.readfile(tmp) || '') != s) {
+		fs.unlink(tmp);
+		return false;
+	}
+
+	return fs.rename(tmp, STATE);
+}
+
 const restart = () => sh('sync; sleep 2; reboot', [], () => 0);
 
 // Turns services on and off the way they were. Wrthog itself is not in the
@@ -337,25 +359,34 @@ function goBack(why) {
 	}
 
 	busy = 'restore';
-	note({ ...o, phase: 'undo', why });
+
+	if (!note({ ...o, phase: 'undo', why }))
+		warn('wrthogd: the note of the way back is not on flash\n');
 
 	let end = (code) => {
 		fs.writefile(`${DIR}/result`, sprintf('%J\n', { what: code == 0 ? 'back' : 'failed', why, at: time() }));
 		fs.unlink(STATE);
+
+		// a note that will not go away would send the device into a start
+		// loop: it stays up, and the next start will deal with it
+		if (fs.access(STATE)) {
+			warn('wrthogd: the note of the way back stays, the device stays up\n');
+			return (busy = null);
+		}
+
 		restart();
 	};
 
 	if (!s)
 		return end(1);
 
-	unpack(s.id, (code) => {
-		// what only came with the other copy
-		for (let p in type(o.created) == 'array' ? o.created : [])
-			if (type(p) == 'string' && safe(p) && !mine(p))
-				fs.unlink('/' + p);
+	// what only came with the other copy goes away before unpacking, so that
+	// a full flash has the room of those files
+	for (let p in type(o.created) == 'array' ? o.created : [])
+		if (type(p) == 'string' && safe(p) && !mine(p))
+			fs.unlink('/' + p);
 
-		arrange(s.on, s.off, () => end(code));
-	});
+	unpack(s.id, (code) => arrange(s.on, s.off, () => end(code)));
 }
 
 // The login of Wrthog and what it may do stay as they are now. Otherwise an old
@@ -394,11 +425,32 @@ function putBack(id) {
 			return;
 		}
 
+		// unpacking writes every file of the copy, so the room is asked for
+		// before anything changes: store(), which checks as well, is skipped
+		// when the stand is the same as now. An older copy without usize has
+		// none: four times the packed size is a rough room.
+		let need = (s.usize || s.size * 4) + RESERVE, free = room();
+
+		if (free != null && free < need) {
+			last = { ...last, result: { what: 'not', why: 'space', at: time() } };
+			clean();
+
+			return;
+		}
+
 		busy = 'restore';
 
 		let o = { phase: 'write', id, before: r.id, created: filter(keys(s.files), p => !there(p)), boot: boot(), boots: 0 };
 
-		note(o);
+		// without the note on flash a break now would not find the way back
+		if (!note(o)) {
+			last = { ...last, result: { what: 'not', why: 'space', at: time() } };
+			busy = null;
+			clean();
+
+			return;
+		}
+
 		clean();
 		sh('sync', [], () => unpack(id, (code) => {
 			if (code != 0)
@@ -406,7 +458,11 @@ function putBack(id) {
 
 			keepLogin(own);
 			arrange(s.on, s.off, () => {
-				note({ ...o, phase: 'boot' });
+				// if the note does not make it, the restart undoes the copy:
+				// a start that finds "write" goes back
+				if (!note({ ...o, phase: 'boot' }))
+					warn('wrthogd: the note of the restored settings is not on flash\n');
+
 				restart();
 			});
 		}));
@@ -547,9 +603,13 @@ function take(cb) {
 				return end({ error: 'model', model: `${i.model}` });
 
 			let have = names(split(fs.readfile(`${STAGE}/r/${PACKAGES}`) || '', '\n'));
+			let paths = filter(l, p => p != INFO && p != PACKAGES), us = 0;
 
-			sums(`${STAGE}/r/`, filter(l, p => p != INFO && p != PACKAGES), (files) =>
-				store({ v: 1, at: i.at, host: `${i.host}`, model: `${i.model}`, board: `${i.board}`, release: `${i.release}`, on: names(i.on), off: names(i.off), files, extra: [], have, size: fs.stat(path).size, file: path }, 'file', [], end));
+			for (let p in paths)
+				us += fs.lstat(`${STAGE}/r/${p}`)?.size || 0;
+
+			sums(`${STAGE}/r/`, paths, (files) =>
+				store({ v: 1, at: i.at, host: `${i.host}`, model: `${i.model}`, board: `${i.board}`, release: `${i.release}`, on: names(i.on), off: names(i.off), files, extra: [], have, usize: us, size: fs.stat(path).size, file: path }, 'file', [], end));
 		});
 	});
 }
@@ -684,7 +744,10 @@ return {
 		if (o.boots >= 2)
 			return goBack('boots');
 
-		note({ ...o, boots: o.boots + 1 });
+		// a start that cannot be counted would never reach the limit above
+		if (!note({ ...o, boots: o.boots + 1 }))
+			return goBack('boots');
+
 		waiting = { until: w.up() + w.conf().patience, timer: uloop.timer(w.conf().patience * 1000, () => {
 			warn('wrthogd: nobody confirmed the settings, going back\n');
 			goBack('silent');

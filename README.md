@@ -264,8 +264,9 @@ switch that off on the children's devices, or they show up as new ones.
 Every device saves its settings at night by itself, but only when something
 changed. The last five stands stay on the device. When a device breaks, you
 bring one back: first Wrthog shows in words what changes, for example Wi-Fi or
-the firewall. The device saves the current stand first, restarts, and reports
-back. If it cannot be reached for ten minutes, it puts everything back by
+the firewall. The device saves the current stand first and restarts. After
+that it does not report by itself: an open Wrthog page with the "Backup"
+right must reach it again within ten minutes, or it puts everything back by
 itself. A broken device takes its backups with it, so "back them all up"
 downloads one file with every device, encrypted with a password of your
 choice. Only settings are saved, not OpenWrt itself and no programs, and a

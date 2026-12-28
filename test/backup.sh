@@ -35,6 +35,7 @@ N=0; starts() { down; N=\$((N+1)); echo boot-\$N > /tmp/bootid; rm -rf /tmp/.uci
 b() { ubus -t 20 call wrthog backup "\$1"; }; s() { ubus -t 20 call wrthog backups "\${1:-{\}}"; }
 idle() { n=0; while [ \$n -lt 100 ]; do sleep .2; [ "\$(s | j "d['busy']")" = None ] && return; n=\$((n+1)); done; echo "FEHLER hängt"; }
 reboots() { n=0; while [ ! -s /tmp/reboots ] && [ \$n -lt 60 ]; do sleep .2; n=\$((n+1)); done; wc -l < /tmp/reboots; rm -f /tmp/reboots; }
+res() { n=0; while [ \$n -lt 100 ]; do r=\$(s | j "(d['result'] or {}).get('what')"); [ "\$r" != None ] && { echo \$r; return; }; sleep .2; n=\$((n+1)); done; echo haengt; }
 up
 ok "am Anfang nichts" "\$(s | j "(d['can'],d['stands'])")" "(True, [])"
 b '{"act":"now"}' >/dev/null; idle; A=\$(s | j "d['stands'][0]['id']"); T=/etc/wrthog-backup/\$A.tgz
@@ -117,9 +118,18 @@ ok "Pfad nach draußen" "\$(python3 /tmp/file.py in /tmp/z) \$(ls /tmp/boese 2>/
 echo test,b > /tmp/board; ok "Datei eines anderen Modells" "\$(python3 /tmp/file.py in /tmp/x.tgz)" "model late"; echo test,a > /tmp/board
 head -c 1200000 /dev/urandom > /etc/config/riesig; before=\$(ls /etc/wrthog-backup); b '{"act":"now"}' >/dev/null; idle; ok "zu groß: gemeldet, Altes bleibt" "\$(s | j "d['error']") \$([ "\$before" = "\$(ls /etc/wrthog-backup)" ] && echo gleich)" "big gleich"; rm /etc/config/riesig
 mount -t tmpfs -o size=300k tmpfs /overlay; echo mehr >> /etc/config/neu; head -c 200000 /dev/urandom > /etc/config/gross; before=\$(ls /etc/wrthog-backup | wc -l); b '{"act":"now"}' >/dev/null; idle; ok "Flash knapp: gemeldet" "\$(s | j "d['error']") \$([ "\$before" = "\$(ls /etc/wrthog-backup | wc -l)" ] && echo gleich)" "space gleich"
-umount /overlay; rm /etc/config/gross; ok "nichts bleibt im Arbeitsspeicher" "\$(ls /tmp/wrthog | grep -c backup)" 0
+# putting one back with a full flash: the check in store() is skipped when the
+# stand is the same as now, and unpacking writes every file of the copy
+umount /overlay; rm -f /etc/config/gross; b '{"act":"now"}' >/dev/null; idle; A2=\$(s | j "d['stands'][0]['id']"); before=\$(now); rm -f /tmp/reboots; mount -t tmpfs -o size=300k tmpfs /overlay; b '{"act":"restore","id":'\$A2',"password":"Wurzel \\"y\\" 34"}' >/dev/null; ok "zurückspielen bei vollem Speicher, Stand unverändert" "\$(res) \$(cat /tmp/reboots 2>/dev/null | wc -l) \$(now)" "not 0 \$before"
+umount /overlay; head -c 2000000 /dev/zero > /etc/config/gross; b '{"act":"now"}' >/dev/null; idle; A3=\$(s | j "d['stands'][0]['id']"); mount -t tmpfs -o size=1500k tmpfs /overlay; echo mehr2 >> /etc/config/neu; before=\$(now); rm -f /tmp/reboots; b '{"act":"restore","id":'\$A3',"password":"Wurzel \\"y\\" 34"}' >/dev/null; ok "zurückspielen bei vollem Speicher, große Datei" "\$(res) \$(cat /tmp/reboots 2>/dev/null | wc -l) \$(now)" "not 0 \$before"
+# the note cannot be written: the restore must not start and change nothing
+umount /overlay; rm -f /etc/config/gross; b '{"act":"now"}' >/dev/null; idle; A2=\$(s | j "d['stands'][0]['id']"); mkdir /etc/wrthog-restore.json.wrthog; before=\$(now); rm -f /tmp/reboots; b '{"act":"restore","id":'\$A2',"password":"Wurzel \\"y\\" 34"}' >/dev/null; ok "Merkzettel nicht schreibbar" "\$(res) \$(cat /tmp/reboots 2>/dev/null | wc -l) \$(now)" "not 0 \$before"; rmdir /etc/wrthog-restore.json.wrthog
+# the boot count itself cannot be written: the device goes back instead of starting for ever
+b '{"act":"now"}' >/dev/null; idle; A4=\$(s | j "d['stands'][0]['id']"); before=\$(now); rm -f /tmp/reboots; b '{"act":"restore","id":'\$A4',"password":"Wurzel \\"y\\" 34"}' >/dev/null; reboots >/dev/null; mkdir /etc/wrthog-restore.json.wrthog; starts; ok "Zähler nicht schreibbar: geht zurück" "\$(reboots) \$(now)" "1 \$before"; rmdir /etc/wrthog-restore.json.wrthog; starts; ok "Grund" "\$(s | j "d['result']['why']")" boots
+# tight memory: a small stand still goes through, a damaged one goes back byte for byte
+uci set wireless.a.ssid=Neu2; uci commit wireless; b '{"act":"now"}' >/dev/null; idle; A2=\$(s | j "d['stands'][0]['id']"); uci set wireless.a.ssid=Neu3; uci commit wireless; mount -t tmpfs -o size=1500k tmpfs /overlay; cp /etc/wrthog-backup/\$A2.tgz /tmp/gut2.tgz; head -c 300 /tmp/gut2.tgz > /etc/wrthog-backup/\$A2.tgz; before=\$(now); rm -f /tmp/reboots; b '{"act":"restore","id":'\$A2',"password":"Wurzel \\"y\\" 34"}' >/dev/null; ok "Rückweg bei knappem Speicher, beschädigter Stand" "\$(reboots) \$(now)" "1 \$before"; starts; ok "Grund bei knappem Speicher" "\$(s | j "(d['result']['what'],d['result']['why'])")" "('back', 'damaged')"; cp /tmp/gut2.tgz /etc/wrthog-backup/\$A2.tgz; umount /overlay; ok "nichts bleibt im Arbeitsspeicher" "\$(ls /tmp/wrthog | grep -c backup)" 0
 ok "ausgeschaltet" "\$(ubus call wrthog part '{"id":"backup","on":false}' | j "d['list']['backup']['state']") \$(b '{"act":"now"}' | j "d['error']") \$(s | j "d['can']")" "off off False"
-ok "keine Meldungen außer den erwarteten" "\$(grep -v 'nobody confirmed the settings\|was interrupted' /tmp/dienst.log)" ""
+ok "keine Meldungen außer den erwarteten" "\$(grep -v 'nobody confirmed the settings\|was interrupted\|note of the way back is not on flash' /tmp/dienst.log)" ""
 echo "Sicherung (ucode $V): \$bad Fehler"; down; kill \$(jobs -p) 2>/dev/null; exit 0
 X
 echo '{ "unauthenticated": { "description": "x", "read": { "ubus": { "session": [ "access", "login" ] } } } }' > $B/unauth.json

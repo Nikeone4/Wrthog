@@ -45,7 +45,7 @@ const why = (e) => (WHY[e] || (() => _('Das hat nicht geklappt.')))();
 const RESULT = {
 	kept: () => ['good', _('Zurückgespielt'), _('Die Einstellungen aus der Sicherung gelten.')],
 	back: (r) => ['warn', _('Wieder wie vorher'), r.why === 'silent' ? _('Nach dem Neustart hat sich niemand gemeldet. Das Gerät hat deshalb alles zurückgestellt.') : r.why === 'hand' ? _('Das Zurückspielen wurde rückgängig gemacht.') : _('Mit der Sicherung lief das Gerät nicht richtig. Es hat deshalb alles zurückgestellt.')],
-	not: (r) => ['warn', _('Nicht zurückgespielt'), _('Es wurde nichts geändert.') + ' ' + why(r.why)],
+	not: (r) => ['warn', _('Nicht zurückgespielt'), r.why === 'space' ? _('Es wurde nichts geändert. Dafür ist zu wenig Platz auf dem Gerät.') : _('Es wurde nichts geändert.') + ' ' + why(r.why)],
 	failed: () => ['bad', _('Zurückstellen hat nicht geklappt'), _('Sieh auf dem Gerät nach, ob alle Einstellungen stimmen.')]
 };
 

@@ -75,8 +75,10 @@ Jedes Gerät sichert nachts von selbst seine Einstellungen, aber nur, wenn sich
 etwas geändert hat. Die letzten fünf Stände bleiben auf dem Gerät. Geht ein
 Gerät kaputt, spielst du eine Sicherung zurück: Zuerst zeigt Wrthog in Worten,
 was sich ändert, etwa WLAN oder Firewall. Das Gerät sichert dabei den jetzigen
-Stand, startet neu und meldet sich. Meldet es sich zehn Minuten nicht, stellt
-es alles von selbst zurück. Ein kaputtes Gerät nimmt seine Sicherungen mit,
+Stand und startet neu. Danach meldet es sich nicht von selbst: Eine offene
+Wrthog-Seite mit dem Recht „Sicherung" muss es innerhalb von zehn Minuten
+wieder erreichen, sonst stellt es alles von selbst zurück. Ein kaputtes Gerät
+nimmt seine Sicherungen mit,
 daher lädt „Alle sichern“ eine Datei mit allen Geräten herunter, verschlüsselt
 mit einem Passwort nach deiner Wahl. Gesichert werden nur die Einstellungen,
 nicht OpenWrt selbst und keine Programme. Zurückspielen geht nur auf demselben

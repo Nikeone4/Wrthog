@@ -1452,6 +1452,7 @@ WH.lang.en = {
 	"Mit der Sicherung lief das Gerät nicht richtig. Es hat deshalb alles zurückgestellt.": "The device did not work right with the backup. It therefore put everything back.",
 	"Nicht zurückgespielt": "Not restored",
 	"Es wurde nichts geändert.": "Nothing was changed.",
+	"Es wurde nichts geändert. Dafür ist zu wenig Platz auf dem Gerät.": "Nothing was changed. There is too little space on the device for that.",
 	"Zurückstellen hat nicht geklappt": "Putting it back did not work",
 	"Sieh auf dem Gerät nach, ob alle Einstellungen stimmen.": "Check on the device whether all settings are correct.",
 	"Netzwerk und Adressen": "Network and addresses",

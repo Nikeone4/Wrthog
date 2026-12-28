@@ -4,9 +4,9 @@
 # cannot get into each other's way. Needs root, like the tests themselves.
 #   fast.sh              everything
 #   fast.sh name...      only these, see "fast.sh list"
-#   JOBS=4 fast.sh       fewer at a time (default 14)
+#   JOBS=4 fast.sh       fewer at a time (default: all CPUs)
 cd "$(dirname "$0")/.." || exit 1
-HERE=$PWD; JOBS=${JOBS:-14}; L=${LOGS:-/tmp/wrthog-fast}; export PYTHONDONTWRITEBYTECODE=1
+HERE=$PWD; JOBS=${JOBS:-$(nproc)}; L=${LOGS:-/tmp/wrthog-fast}; export PYTHONDONTWRITEBYTECODE=1
 WEB='python3 -m http.server 8090 -d files/www >/dev/null 2>&1 & sleep 1;'
 
 # name|command, the long ones first so that nothing long is left for the end
