@@ -83,10 +83,14 @@ const LANGS = [['', () => _('automatisch')], ['de', () => 'Deutsch'], ['en', () 
 
 WH.card({
 	page: 'setup', id: 'view', order: 40,
-	html: () => h`${WH.head(_('Anzeige'))}<div class="panel"><label class="field" style="margin-top:0">${_('Sprache')}<select data-change="lang">${LANGS.map(([k, t]) => h`<option value="${k}"${raw((WH.keep('lang') || '') === k ? ' selected' : '')}>${t()}</option>`)}</select></label><p style="margin-top:12px">${_('Hell oder dunkel richtet sich nach deinem Gerät.')}</p>${WH.transport === WH.live ? h`<div class="btns">${WH.button(_('Abmelden'), { act: 'leave', icon: 'logout' })}</div>` : ''}</div>`
+	html: () => h`${WH.head(_('Anzeige'))}<div class="panel"><label class="field" style="margin-top:0">${_('Sprache')}<select data-change="lang">${LANGS.map(([k, t]) => h`<option value="${k}"${raw((WH.keep('lang') || '') === k ? ' selected' : '')}>${t()}</option>`)}</select></label><label class="field" style="margin-top:12px">${_('Reiter auf dem Handy')}<select data-change="strip"><option value="">${_('Wischen')}</option><option value="alle"${raw(WH.keep('strip') === 'alle' ? ' selected' : '')}>${_('Alle zeigen')}</option></select></label><p style="margin-top:12px">${_('Hell oder dunkel richtet sich nach deinem Gerät.')}</p>${WH.transport === WH.live ? h`<div class="btns">${WH.button(_('Abmelden'), { act: 'leave', icon: 'logout' })}</div>` : ''}</div>`
 });
 
 WH.inputs.lang = (v) => { WH.keep('lang', v || null); location.reload(); };
+// the tabs of a page fit by swiping, or all at once when that is chosen
+WH.tight = () => document.body.classList.toggle('tight', WH.keep('strip') === 'alle');
+WH.tight();
+WH.inputs.strip = (v) => { WH.keep('strip', v || null); WH.tight(); };
 
 WH.card({
 	page: 'setup', tab: 'updates', id: 'about', order: 50,

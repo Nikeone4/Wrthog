@@ -17,7 +17,7 @@ with sync_playwright() as p:
     def shot(g, n):
         g.wait_for_timeout(450)
         if OUT: g.screenshot(path=f'{OUT}/{n}.png')
-        ok(n + ': nichts zu breit', g.evaluate("['#page','#sheet','#tabs'].every(s=>{const e=document.querySelector(s);return e.scrollWidth<=e.clientWidth})"))
+        ok(n + ': nichts zu breit', g.evaluate("['#page','#sheet'].every(s=>{const e=document.querySelector(s);return e.scrollWidth<=e.clientWidth})"))
     g = page(); g.evaluate("WH.does.go('setup','backup')"); g.wait_for_timeout(500); t = T(g, '#page')
     ok('Seite', 'Sicherungen' in t and 'Stände' in t and 'Zum Mitnehmen' in t, t); shot(g, 'b1')
     ok('Suche findet sie', g.evaluate("(()=>{WH.does.find();WH.inputs.find('backup');return String(WH.sheets.find().parts[1].html).includes('go|setup|backup')})()")); g.evaluate("WH.close()")
@@ -54,5 +54,11 @@ with sync_playwright() as p:
     g = page('aps'); g.evaluate("WH.does.go('setup','backup')"); g.wait_for_timeout(400); t = T(g, '#page'); ok('ohne Recht: erlauben', 'Erlauben' in t and 'Alle sichern' not in t, t); shot(g, 'b11')
     g = page('solo'); ok('ohne Zusatzdienst kein Reiter', g.evaluate("WH.tabsOf('setup').every(([t])=>t!=='backup')"))
     g = page('voll', 'en-US', True, 1100); g.evaluate("WH.does.go('setup','backup')"); g.wait_for_timeout(400); g.evaluate("WH.open('backups','demo-router')"); t = T(g, '#page') + T(g); ok('Englisch', 'Back' in t and not any(x in t for x in ['Sicherung', 'Stände', 'heute']), t); shot(g, 'b12')
+    # the tabs on the phone: swipe or show all
+    g = page(); g.evaluate("WH.does.go('setup')"); g.wait_for_timeout(400)
+    g.select_option('#page select[data-change="strip"]', 'alle'); g.wait_for_timeout(400); shot(g, 'b13')
+    ok('Alle zeigen: Reiter passen ohne Wischen', g.evaluate("document.body.classList.contains('tight')&&(()=>{const e=document.querySelector('#tabs');return e.scrollWidth<=e.clientWidth})()"))
+    g.reload(); g.wait_for_timeout(5500); ok('Wahl bleibt nach dem Neuladen', g.evaluate("document.body.classList.contains('tight')&&WH.keep('strip')==='alle'"))
+    g.evaluate("WH.does.go('setup')"); g.wait_for_timeout(400); g.select_option('#page select[data-change="strip"]', ''); g.wait_for_timeout(400); ok('zurück auf Wischen: Klasse weg', g.evaluate("!document.body.classList.contains('tight')&&WH.keep('strip')===null"))
     ok('keine Skriptfehler', not err, err[:3]); b.close()
 print('Sicherung, Oberfläche:', bad, 'Fehler')
