@@ -28,7 +28,7 @@ can change is where you see it, there is no separate settings menu.
 | Wi-Fi | Networks, Channels, Roaming |
 | Network | Map, Networks and VLANs, Internet |
 | Traffic | Usage, Rules, Filters |
-| System (at the top on a phone) | Access, Updates, Services, Diagnosis |
+| System (at the top on a phone) | Access, Updates, Backup, Services, Diagnosis |
 
 A tab shows up as soon as there is something in it, and stays from then on. New
 values wait while your finger is down, and a short hiccup of the connection does
@@ -188,7 +188,9 @@ Remove it again with `sh /www/wrthog/install.sh remove`.
   is a second group that the installer only grants if you say so. It also covers
   switching parts of Wrthog on and off. Radio changes use the same rollback as
   LuCI. Firewall and routing are a third group, asked for on a router only:
-  whoever has the password could open ports with it.
+  whoever has the password could open ports with it. Backing up and putting
+  back settings is a fourth group: downloading and putting back ask for the
+  root password of the device every time.
 
 ### Discovery
 
@@ -257,6 +259,19 @@ when nobody has a break. It works on the router only, for traffic that leaves
 through an internet line. Phones may use another random MAC address per network;
 switch that off on the children's devices, or they show up as new ones.
 
+### Backup
+
+Every device saves its settings at night by itself, but only when something
+changed. The last five stands stay on the device. When a device breaks, you
+bring one back: first Wrthog shows in words what changes, for example Wi-Fi or
+the firewall. The device saves the current stand first, restarts, and reports
+back. If it cannot be reached for ten minutes, it puts everything back by
+itself. A broken device takes its backups with it, so "back them all up"
+downloads one file with every device, encrypted with a password of your
+choice. Only settings are saved, not OpenWrt itself and no programs, and a
+backup only goes back onto the same device model. It has not been checked on
+real hardware yet.
+
 ### Flight recorder
 
 Once a minute `wrthogd` reads `/proc` and compares: how busy was the processor,
@@ -300,9 +315,8 @@ The way netifyd counts was learned from the notes of
 
 ## What comes next
 
-1. Backup and messages: save and restore the settings of all devices, and a
-   webhook, for example to Home Assistant, when something fails or a new
-   device shows up
+1. Messages: a webhook, for example to Home Assistant, when something fails or
+   a new device shows up
 2. WLANs and VLANs in one place: create, assign ports, a guest network with a
    QR code, one password per network on the same SSID, single clients into a
    network. Wrthog then checks by itself whether a VLAN reaches every device
@@ -367,6 +381,7 @@ file in `/usr/share/rpcd/acl.d/` and its name to the login `wrthog` in
     python3 tools/screens.py          makes the pictures for this page
     python3 tools/strings.py          compares the texts with the translations
     bash test/up.sh start             four simulated devices (see the comments)
+    bash test/fast.sh                 several tests at a time ("list" shows the names)
     python3 test/ui.py                uses the interface like a person would
     bash test/firewall.sh             real fw4, real packets, lockout and way back
 

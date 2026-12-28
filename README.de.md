@@ -15,7 +15,7 @@ und nie mehr als drei Ebenen: Bereich, Reiter, Detail.
 * **WLAN:** Funknetze, Kanäle, Roaming
 * **Netzwerk:** Plan, Netze und VLANs, Internet
 * **Verkehr:** Nutzung, Regeln, Filter
-* **System** (am Handy oben rechts): Zugang, Updates, Dienste, Diagnose
+* **System** (am Handy oben rechts): Zugang, Updates, Sicherung, Dienste, Diagnose
 
 Neue Werte warten, solange ein Finger aufliegt, und ein kurzer Aussetzer der
 Verbindung wirft dich nicht von der Seite.
@@ -71,7 +71,18 @@ trennen, denn ihr Verkehr läuft nicht über den Router.
 Unter Filter steht, was die Firewall in 24 Stunden abgewiesen hat, von außen und
 zwischen deinen Netzen. Von außen ist das fast immer Rauschen und kein Angriff.
 
-Als Nächstes kommen: Sicherung und Meldungen, etwa an Home Assistant. Danach
+Jedes Gerät sichert nachts von selbst seine Einstellungen, aber nur, wenn sich
+etwas geändert hat. Die letzten fünf Stände bleiben auf dem Gerät. Geht ein
+Gerät kaputt, spielst du eine Sicherung zurück: Zuerst zeigt Wrthog in Worten,
+was sich ändert, etwa WLAN oder Firewall. Das Gerät sichert dabei den jetzigen
+Stand, startet neu und meldet sich. Meldet es sich zehn Minuten nicht, stellt
+es alles von selbst zurück. Ein kaputtes Gerät nimmt seine Sicherungen mit,
+daher lädt „Alle sichern“ eine Datei mit allen Geräten herunter, verschlüsselt
+mit einem Passwort nach deiner Wahl. Gesichert werden nur die Einstellungen,
+nicht OpenWrt selbst und keine Programme. Zurückspielen geht nur auf demselben
+Gerätemodell. Auf echter Hardware ist das noch nicht geprüft.
+
+Als Nächstes kommen: Meldungen, etwa an Home Assistant. Danach
 WLANs und VLANs zentral anlegen, mit Gästenetz, dazu DHCP und DNS auf dem
 Router. Wrthog prüft dann selbst, ob ein VLAN auf jedem Gerät ankommt, und
 sagt, wo es hängt. Dann das völlige Sperren einzelner Geräte oder Dienste und
@@ -114,6 +125,8 @@ Version nicht, kehrt das Gerät von selbst zur alten zurück.
   her, falls etwas schiefgeht.
 * Firewall und Routing brauchen ein eigenes Ja. Wer das Wrthog-Passwort hat,
   könnte sonst Ports ins Internet öffnen. Ändern geht ab OpenWrt 23.05.
+* Sichern und Zurückspielen brauchen ein eigenes Ja. Zum Herunterladen und
+  Zurückspielen fragt das Gerät jedes Mal noch nach dem Passwort von root.
 * Der Verlauf liegt nur im Arbeitsspeicher und wird nie in den Flash
   geschrieben.
 * Gib den Port nie im Router frei, denn dahinter liegt auch LuCI. Von unterwegs
