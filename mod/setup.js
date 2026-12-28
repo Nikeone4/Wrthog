@@ -83,10 +83,14 @@ const LANGS = [['', () => _('automatisch')], ['de', () => 'Deutsch'], ['en', () 
 
 WH.card({
 	page: 'setup', id: 'view', order: 40,
-	html: () => h`${WH.head(_('Anzeige'))}<div class="panel"><label class="field" style="margin-top:0">${_('Sprache')}<select data-change="lang">${LANGS.map(([k, t]) => h`<option value="${k}"${raw((WH.keep('lang') || '') === k ? ' selected' : '')}>${t()}</option>`)}</select></label><p style="margin-top:12px">${_('Hell oder dunkel richtet sich nach deinem Gerät.')}</p>${WH.transport === WH.live ? h`<div class="btns">${WH.button(_('Abmelden'), { act: 'leave', icon: 'logout' })}</div>` : ''}</div>`
+	html: () => h`${WH.head(_('Anzeige'))}<div class="panel"><label class="field" style="margin-top:0">${_('Sprache')}<select data-change="lang">${LANGS.map(([k, t]) => h`<option value="${k}"${raw((WH.keep('lang') || '') === k ? ' selected' : '')}>${t()}</option>`)}</select></label><label class="field" style="margin-top:12px">${_('Reiter auf dem Handy')}<select data-change="strip"><option value="">${_('Wischen')}</option><option value="alle"${raw(WH.keep('strip') === 'alle' ? ' selected' : '')}>${_('Alle zeigen')}</option></select></label><p style="margin-top:12px">${_('Hell oder dunkel richtet sich nach deinem Gerät.')}</p>${WH.transport === WH.live ? h`<div class="btns">${WH.button(_('Abmelden'), { act: 'leave', icon: 'logout' })}</div>` : ''}</div>`
 });
 
 WH.inputs.lang = (v) => { WH.keep('lang', v || null); location.reload(); };
+// the tabs of a page fit by swiping, or all at once when that is chosen
+WH.tight = () => document.body.classList.toggle('tight', WH.keep('strip') === 'alle');
+WH.tight();
+WH.inputs.strip = (v) => { WH.keep('strip', v || null); WH.tight(); };
 
 WH.card({
 	page: 'setup', tab: 'updates', id: 'about', order: 50,
@@ -102,7 +106,7 @@ const WORDS = [
 	[() => _('Kanal, Kanalbreite, Frequenz, Funkzeit'), 'wifi', 'channels'], [() => _('Channel Doctor, Kanäle nachts automatisch'), 'wifi', 'channels'], [() => _('SSID, WLAN-Name, Gäste, WPA'), 'wifi', 'ssids'], [() => _('Wechsel, 802.11r, usteer, DAWN'), 'wifi', 'roaming'],
 	[() => _('VLAN, Adressbereich, Anschlüsse'), 'net', 'nets'], [() => _('Topologie, Aufbau, Verkabelung'), 'net', 'plan'], [() => _('Glasfaser, Antwortzeit, Ausfall, Leitung'), 'net', 'line'],
 	[() => _('Access Points, Router, Vergleich'), 'devices', 'infra'], [() => _('Datenmenge, Streaming, Spiele'), 'traffic', 'use'], [() => _('Schlafenszeit, Internet-Pause, Kinder'), 'traffic', 'rules'], [() => _('Firewall, Portfreigabe, Regel, Zone, sperren'), 'traffic', 'rules'], [() => _('Route, Weg, Ersatzleitung, VPN'), 'net', 'line'], [() => _('Angriffe, abgewiesen, Portscan'), 'traffic', 'filter'], [() => _('Werbung, Adblock, banIP, Schutz'), 'traffic', 'filter'],
-	[() => _('Anmelden, Passwort, Gerät hinzufügen, Sprache'), 'setup', 'access'], [() => _('Rechte, erlauben, root'), 'setup', 'access'], [() => _('Version, Lizenz, aktualisieren'), 'setup', 'updates'], [() => _('Profil, Funktionen, Module, Pakete, Tailscale, SQM'), 'setup', 'services'], [() => _('Fehler, Auslastung, Bericht, prüfen'), 'setup', 'diagnose']
+	[() => _('Anmelden, Passwort, Gerät hinzufügen, Sprache'), 'setup', 'access'], [() => _('Rechte, erlauben, root'), 'setup', 'access'], [() => _('Version, Lizenz, aktualisieren'), 'setup', 'updates'], [() => _('Backup, Einstellungen sichern, zurückspielen, wiederherstellen'), 'setup', 'backup'], [() => _('Profil, Funktionen, Module, Pakete, Tailscale, SQM'), 'setup', 'services'], [() => _('Fehler, Auslastung, Bericht, prüfen'), 'setup', 'diagnose']
 ];
 
 let text = '';

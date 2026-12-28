@@ -18,7 +18,8 @@ const PART = {
 	access: ['schedule', () => _('Internet-Pausen'), () => _('Geräten das Internet für eine Weile oder nachts abschalten'), () => _('Laufende Pausen und Schlafenszeiten enden sofort. Beim Einschalten gelten sie wieder.')],
 	firewall: ['shield', () => _('Firewall und Routing'), () => _('Wer darf wohin, Freigaben von außen, Routen, abgewiesene Zugriffe'), () => _('Deine Regeln und Routen gelten weiter, nur Wrthog zeigt sie nicht mehr. Eigene Wege einzelner Geräte und das Zählen enden.')],
 	content: ['travel_explore', () => _('Inhaltsanalyse'), () => _('Wofür das Internet genutzt wird, nach Art, Dienst und Gerät'), () => _('Die Zählung wird gelöscht und netifyd angehalten. Das gibt Arbeitsspeicher frei.')],
-	traffic: ['monitoring', () => _('Dienste je Gerät'), () => _('Welches Gerät wofür wie viel überträgt, mit nlbwmon'), () => _('Wrthog zeigt die Zahlen nicht mehr. nlbwmon zählt weiter.')]
+	traffic: ['monitoring', () => _('Dienste je Gerät'), () => _('Welches Gerät wofür wie viel überträgt, mit nlbwmon'), () => _('Wrthog zeigt die Zahlen nicht mehr. nlbwmon zählt weiter.')],
+	backup: ['history', () => _('Sicherung'), () => _('Hebt nachts die Einstellungen auf und spielt sie zurück'), () => _('Es kommen keine neuen Sicherungen dazu. Die vorhandenen bleiben auf dem Gerät.')]
 };
 
 const all = (n) => n.helper && n.helper.parts;
