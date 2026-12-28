@@ -45,7 +45,7 @@ with sync_playwright() as p:
         g.evaluate("WH.close()");g.click('#nav [data-do="go|home"]');g.wait_for_timeout(400);ok('Empfehlung verschwindet, Vergleich beginnt',g.evaluate("!WH.advised().some(x=>x.want&&x.want.width)") and 'AP-Wohnen wird gemessen' in T(g))
         # tabs, address, floating time bar, search for a setting
         tabs=lambda g:[x.strip() for x in g.inner_text('#tabs').split('\n') if x.strip()]
-        want={'devices':['Clients','Infrastruktur'],'wifi':['Funknetze','Kanäle','Roaming'],'net':['Plan','Netze','Internet'],'traffic':['Nutzung','Regeln','Filter'],'setup':['Zugang','Updates','Dienste','Diagnose']}
+        want={'devices':['Clients','Infrastruktur'],'wifi':['Funknetze','Kanäle','Roaming'],'net':['Plan','Netze','Internet'],'traffic':['Nutzung','Regeln','Filter'],'setup':['Zugang','Updates','Sicherung','Dienste','Diagnose']}
         got={}
         for q in want: g.evaluate(f"WH.does.go('{q}')");g.wait_for_timeout(200);got[q]=tabs(g)
         ok('Reiter',got==want,got);empty=g.evaluate("Object.keys(WH.tabs).flatMap(p=>WH.tabsOf(p).map(([t])=>{WH.does.go(p,t);return [p+'/'+t,document.querySelector('#page').innerText.trim().length]})).filter(x=>x[1]<20)");ok('kein Reiter ist leer',not empty,empty)
